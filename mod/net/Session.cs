@@ -1,0 +1,421 @@
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
+
+namespace CWMultiplayer.Net
+{
+    /// <summary>
+    /// The conversation with one other player: handshake first, then the match. Call Update every frame.
+    /// The guest speaks first, both prove they know the secret, and nothing else is accepted before that.
+    /// </summary>
+    public sealed class Session
+    {
+        // Loading a mission freezes the game, so a silent player gets a long time once connected.
+        public const double HandshakeSeconds = 25;
+        public const double SilenceSeconds = 90;
+        private const double PingSeconds = 2;
+        private const int MessagesPerUpdate = 200;
+        // A frozen game's messages all arrive at once, hence the large allowance.
+        private const double MessagesPerSecond = 40;
+        private const double MessageAllowance = 40 * SilenceSeconds;
+
+        private readonly ILink link;
+        private readonly bool isHost;
+        private readonly byte[] key;
+        private readonly Identity me;
+        private readonly Func<double> clock;
+        private readonly byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
+        private readonly double started;
+        private byte[] otherNonce;
+        private Channel channel;
+        private double lastReceived;
+        private double lastSent;
+        private double allowance = MessageAllowance;
+        private double allowanceTime;
+
+        /// <summary>Set by the host while another player has the seat.</summary>
+        public bool SeatTaken;
+
+        public bool Connected { get { return channel != null && !Closed; } }
+
+        public bool Closed { get; private set; }
+
+        /// <summary>Why it closed, as a sentence for the player.</summary>
+        public string CloseReason { get; private set; }
+
+        public Identity Peer { get; private set; }
+
+        /// <summary>The mission the other player has loaded, or 0 when they are not in one.</summary>
+        public int PeerMission { get; private set; }
+
+        public SubState PeerState { get; private set; }
+
+        /// <summary>Goes up with every position received in the current mission; 0 when there is none.</summary>
+        public int PeerStateCount { get; private set; }
+
+        public Session(ILink link, bool isHost, byte[] secret, Identity me, Func<double> clock)
+        {
+            this.link = link;
+            this.isHost = isHost;
+            this.me = me;
+            this.clock = clock;
+            key = Wire.Key(secret);
+            started = lastReceived = allowanceTime = clock();
+            if (!isHost)
+            {
+                link.Send(Wire.PackHello(myNonce));
+            }
+        }
+
+        public void Update()
+        {
+            if (Closed)
+            {
+                return;
+            }
+            try
+            {
+                byte[] message;
+                for (int i = 0; i < MessagesPerUpdate && !Closed && link.TryReceive(out message); i++)
+                {
+                    lastReceived = clock();
+                    CountMessage();
+                    Handle(message);
+                }
+            }
+            catch (ProtocolException e)
+            {
+                End("The connection was closed because of a bad message: " + e.Message + ".");
+            }
+            if (Closed)
+            {
+                return;
+            }
+            double now = clock();
+            if (!link.Alive)
+            {
+                End(channel != null ? Peer.Name + " disconnected."
+                    : isHost ? "A player gave up while connecting."
+                    : "Could not reach the host. Check that they are still hosting.");
+            }
+            else if (channel == null && now - started > HandshakeSeconds)
+            {
+                End(isHost ? "A player did not finish connecting." : "The host did not answer.");
+            }
+            else if (channel != null && now - lastReceived > SilenceSeconds)
+            {
+                End("Lost the connection to " + Peer.Name + ".");
+            }
+            else if (channel != null && now - lastSent > PingSeconds)
+            {
+                Send(Kind.Ping, new byte[0]);
+            }
+        }
+
+        public void SendMission(int mission)
+        {
+            Send(Kind.Mission, BitConverter.GetBytes(mission));
+        }
+
+        public void SendState(SubState state)
+        {
+            Send(Kind.State, state.Pack());
+        }
+
+        public void Leave()
+        {
+            if (Connected)
+            {
+                Send(Kind.Leave, new byte[0]);
+            }
+            End("You left the session.");
+        }
+
+        private void Send(Kind kind, byte[] body)
+        {
+            if (Connected)
+            {
+                lastSent = clock();
+                link.Send(channel.Seal(kind, body));
+            }
+        }
+
+        private void End(string reason)
+        {
+            if (!Closed)
+            {
+                Closed = true;
+                CloseReason = reason;
+                link.Close();
+            }
+        }
+
+        private void CountMessage()
+        {
+            allowance = Math.Min(MessageAllowance, allowance + (lastReceived - allowanceTime) * MessagesPerSecond);
+            allowanceTime = lastReceived;
+            allowance -= 1;
+            if (allowance < 0)
+            {
+                throw new ProtocolException("too many messages");
+            }
+        }
+
+        private void Handle(byte[] message)
+        {
+            if (channel != null)
+            {
+                byte[] body;
+                HandleSealed(channel.Open(message, out body), body);
+                return;
+            }
+            if (message.Length == 0)
+            {
+                throw new ProtocolException("empty message");
+            }
+            Kind kind = (Kind)message[0];
+            byte[] content = Wire.Slice(message, 1, message.Length - 1);
+            if (isHost && kind == Kind.Hello && otherNonce == null)
+            {
+                if (Wire.UnpackHello(content, out otherNonce) != Wire.Version)
+                {
+                    Refuse(Refusal.OtherVersion);
+                    return;
+                }
+                link.Send(Wire.Message(Kind.Challenge, myNonce));
+            }
+            else if (isHost && kind == Kind.Join && otherNonce != null)
+            {
+                Admit(content);
+            }
+            else if (!isHost && kind == Kind.Challenge && otherNonce == null)
+            {
+                if (content.Length != Wire.NonceSize)
+                {
+                    throw new ProtocolException("challenge has the wrong size");
+                }
+                otherNonce = content;
+                link.Send(Wire.PackIdentity(Kind.Join, me, key, otherNonce, myNonce));
+            }
+            else if (!isHost && kind == Kind.Welcome && otherNonce != null)
+            {
+                bool proven;
+                Identity host = Wire.UnpackIdentity(Kind.Welcome, content, key, otherNonce, myNonce, out proven);
+                if (!proven)
+                {
+                    throw new ProtocolException("the host does not know the session's secret");
+                }
+                Start(host, otherNonce, myNonce);
+            }
+            else if (!isHost && kind == Kind.Reject && content.Length == 1)
+            {
+                End(Explain((Refusal)content[0]));
+            }
+            else
+            {
+                throw new ProtocolException("unexpected message");
+            }
+        }
+
+        private void Admit(byte[] content)
+        {
+            bool proven;
+            Identity guest = Wire.UnpackIdentity(Kind.Join, content, key, myNonce, otherNonce, out proven);
+            Refusal refusal = !proven ? Refusal.WrongCode
+                : SeatTaken ? Refusal.Full
+                : !Wire.SameBytes(guest.GameCode, me.GameCode) ? Refusal.OtherGameCode
+                : !Wire.SameBytes(guest.GameData, me.GameData) ? Refusal.OtherGameData
+                : Refusal.None;
+            if (refusal != Refusal.None)
+            {
+                Refuse(refusal);
+                return;
+            }
+            link.Send(Wire.PackIdentity(Kind.Welcome, me, key, myNonce, otherNonce));
+            Start(guest, myNonce, otherNonce);
+        }
+
+        private void Start(Identity other, byte[] hostNonce, byte[] guestNonce)
+        {
+            Peer = other;
+            channel = new Channel(key, hostNonce, guestNonce, isHost);
+        }
+
+        private void HandleSealed(Kind kind, byte[] body)
+        {
+            switch (kind)
+            {
+                case Kind.State:
+                    SubState state = SubState.Unpack(body);
+                    if (PeerMission != 0)
+                    {
+                        PeerState = state;
+                        PeerStateCount++;
+                    }
+                    break;
+                case Kind.Mission:
+                    if (body.Length != 4)
+                    {
+                        throw new ProtocolException("mission message has the wrong size");
+                    }
+                    PeerMission = BitConverter.ToInt32(body, 0);
+                    PeerStateCount = 0;
+                    break;
+                case Kind.Ping:
+                    break;
+                case Kind.Leave:
+                    End(Peer.Name + " left the session.");
+                    break;
+                default:
+                    throw new ProtocolException("unknown message type");
+            }
+        }
+
+        private void Refuse(Refusal refusal)
+        {
+            link.Send(Wire.Message(Kind.Reject, new[] { (byte)refusal }));
+            End("Refused a player: " + ExplainToHost(refusal));
+        }
+
+        private static string ExplainToHost(Refusal refusal)
+        {
+            switch (refusal)
+            {
+                case Refusal.WrongCode: return "wrong join code.";
+                case Refusal.Full: return "the session is full.";
+                case Refusal.OtherVersion: return "they have a different version of this mod.";
+                case Refusal.OtherGameCode: return "their game version or DotMod differs from yours.";
+                default: return "their mod files differ from yours.";
+            }
+        }
+
+        private static string Explain(Refusal refusal)
+        {
+            switch (refusal)
+            {
+                case Refusal.WrongCode: return "The join code is wrong or from an older session.";
+                case Refusal.Full: return "The session already has two players.";
+                case Refusal.OtherVersion: return "The host has a different version of this mod.";
+                case Refusal.OtherGameCode: return "Your game version or DotMod differs from the host's.";
+                case Refusal.OtherGameData: return "Your mod files differ from the host's.";
+                default: return "The host refused the connection.";
+            }
+        }
+    }
+
+    /// <summary>Waits for a friend, over a direct connection or a link that Steam made.</summary>
+    public sealed class HostedSession
+    {
+        public const int MaxConnecting = 4;
+
+        private readonly byte[] secret;
+        private readonly Identity me;
+        private readonly Func<double> clock;
+        private readonly Action<string> report;
+        private readonly TcpListener listener;
+        private readonly List<Session> connecting = new List<Session>();
+
+        /// <summary>The friend who joined, or null while waiting.</summary>
+        public Session Guest { get; private set; }
+
+        /// <summary>0 if no port could be opened on this PC. Steam invites still work then.</summary>
+        public int Port { get; private set; }
+
+        public HostedSession(int preferredPort, byte[] secret, Identity me, Func<double> clock, Action<string> report)
+        {
+            this.secret = secret;
+            this.me = me;
+            this.clock = clock;
+            this.report = report;
+            foreach (int port in new[] { preferredPort, 0 })
+            {
+                try
+                {
+                    listener = new TcpListener(IPAddress.Any, port);
+                    listener.Start(MaxConnecting);
+                    Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+                    return;
+                }
+                catch (SocketException)
+                {
+                    listener = null; // Taken by another program. Port 0 lets Windows choose a free one.
+                }
+            }
+        }
+
+        /// <summary>Starts the handshake on a new link. Drops it when too many are waiting already.</summary>
+        public void Add(ILink link)
+        {
+            if (connecting.Count >= MaxConnecting)
+            {
+                link.Close();
+                return;
+            }
+            connecting.Add(new Session(link, true, secret, me, clock));
+        }
+
+        public void Update()
+        {
+            while (listener != null && listener.Pending())
+            {
+                Socket socket;
+                try
+                {
+                    socket = listener.AcceptSocket();
+                }
+                catch (SocketException)
+                {
+                    break; // They hung up before we answered.
+                }
+                Add(new TcpLink(socket));
+            }
+            for (int i = connecting.Count - 1; i >= 0; i--)
+            {
+                Session session = connecting[i];
+                session.SeatTaken = Guest != null;
+                session.Update();
+                if (session.Closed || session.Connected)
+                {
+                    connecting.RemoveAt(i);
+                }
+                if (session.Closed)
+                {
+                    report(session.CloseReason);
+                }
+                else if (session.Connected)
+                {
+                    Guest = session;
+                    report(session.Peer.Name + " joined.");
+                }
+            }
+            if (Guest != null)
+            {
+                Guest.Update();
+                if (Guest.Closed)
+                {
+                    report(Guest.CloseReason);
+                    Guest = null;
+                }
+            }
+        }
+
+        public void Stop()
+        {
+            if (listener != null)
+            {
+                listener.Stop();
+            }
+            foreach (Session session in connecting)
+            {
+                session.Leave();
+            }
+            connecting.Clear();
+            if (Guest != null)
+            {
+                Guest.Leave();
+                Guest = null;
+            }
+        }
+    }
+}

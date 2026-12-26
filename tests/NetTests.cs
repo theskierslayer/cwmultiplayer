@@ -1,0 +1,653 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+using CWMultiplayer.Net;
+
+/// <summary>Checks the network code outside the game. Run with tests/run.sh.</summary>
+internal static class NetTests
+{
+    private static readonly byte[] Secret = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    private static double now;
+    private static readonly List<string> Log = new List<string>();
+
+    private static Identity Player(string name, byte code = 1, byte data = 2)
+    {
+        byte[] a = new byte[16], b = new byte[32];
+        a[0] = code;
+        b[0] = data;
+        return new Identity(name, a, b);
+    }
+
+    private static int Main()
+    {
+        int failed = 0;
+        foreach (Action test in new Action[]
+        {
+            JoinCodes, TwoPlayers, SimulatedFriendSails, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
+            BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
+            FileHash, RouterOpens, RouterProblems, PublicAddresses,
+        })
+        {
+            Log.Clear();
+            now = 0;
+            try
+            {
+                test();
+                Console.WriteLine("ok      " + test.Method.Name);
+            }
+            catch (Exception e)
+            {
+                failed++;
+                Console.WriteLine("FAILED  " + test.Method.Name + ": " + e);
+            }
+        }
+        Console.WriteLine(failed == 0 ? "ALL OK" : failed + " FAILED");
+        return failed;
+    }
+
+    private static void Check(bool condition, string what)
+    {
+        if (!condition)
+        {
+            throw new Exception(what + " | log: " + string.Join(" / ", Log.ToArray()));
+        }
+    }
+
+    private static HostedSession Host()
+    {
+        return new HostedSession(0, Secret, Player("Frank"), () => now, Log.Add);
+    }
+
+    private static Session Guest(HostedSession host, byte[] secret = null, Identity me = null)
+    {
+        return new Session(new TcpLink(IPAddress.Loopback, host.Port), false, secret ?? Secret,
+            me ?? Player("Friend"), () => now);
+    }
+
+    private static bool Until(Func<bool> done, params Action[] steps)
+    {
+        for (int i = 0; i < 1500; i++)
+        {
+            foreach (Action step in steps)
+            {
+                step();
+            }
+            if (done())
+            {
+                return true;
+            }
+            Thread.Sleep(1);
+        }
+        return false;
+    }
+
+    private static Session Joined(HostedSession host)
+    {
+        Session guest = Guest(host);
+        Check(Until(() => guest.Connected && host.Guest != null, host.Update, guest.Update), "should connect");
+        return guest;
+    }
+
+    private static SubState Somewhere()
+    {
+        return new SubState { TimeMs = 5, X = 10.5f, Y = 998f, Z = -20.25f, Heading = 218f, Speed = 1f, Telegraph = 3 };
+    }
+
+    private static void JoinCodes()
+    {
+        JoinCode code = new JoinCode(IPAddress.Parse("203.0.113.77"), 27541, Secret);
+        string text = code.ToString();
+        Check(text.Length == 29, text);
+        JoinCode read;
+        Check(JoinCode.TryParse("  " + text.ToLower().Replace("-", " ") + "\n", out read), "should parse");
+        Check(read.Address.Equals(code.Address) && read.Port == 27541 && Wire.SameBytes(read.Secret, Secret), "same content");
+        int accepted = 0;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char other = text[i] == '7' ? '8' : '7';
+            accepted += JoinCode.TryParse(text.Substring(0, i) + other + text.Substring(i + 1), out read) ? 1 : 0;
+        }
+        Check(accepted <= 1, "typing mistakes accepted: " + accepted);
+        foreach (string bad in new[] { null, "", "ABCD", text + "A", text.Replace('-', '/'), new string('A', 100000), "\u0130" })
+        {
+            Check(!JoinCode.TryParse(bad, out read), "accepted " + bad);
+        }
+    }
+
+    private static void TwoPlayers()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        Check(guest.Peer.Name == "Frank" && host.Guest.Peer.Name == "Friend", "names");
+        guest.SendState(Somewhere());
+        guest.SendMission(6);
+        guest.SendState(Somewhere());
+        host.Guest.SendMission(6);
+        Check(Until(() => host.Guest.PeerStateCount == 1 && guest.PeerMission == 6, host.Update, guest.Update), "state");
+        SubState got = host.Guest.PeerState;
+        Check(got.X == 10.5f && got.Y == 998f && got.Z == -20.25f && got.Heading == 218f && got.Telegraph == 3, "values");
+        guest.Leave();
+        Check(Until(() => host.Guest == null, host.Update), "leaving");
+        Check(Log.Contains("Friend left the session."), "said why");
+        Joined(host);
+        host.Stop();
+    }
+
+    private static void SimulatedFriendSails()
+    {
+        HostedSession host = Host();
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now);
+        Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
+        host.Guest.SendMission(6);
+        host.Guest.SendState(Somewhere());
+        List<SubState> track = new List<SubState>();
+        int seen = 0;
+        Until(() => now >= 100, () => now += 0.1, friend.Update, host.Update, () =>
+        {
+            if (host.Guest.PeerStateCount > seen)
+            {
+                seen = host.Guest.PeerStateCount;
+                track.Add(host.Guest.PeerState);
+            }
+        });
+        Check(track.Count >= 400, "positions: " + track.Count);
+        SubState first = track[0], last = track[track.Count - 1];
+        double apart = Math.Sqrt(Math.Pow(first.X - 10.5, 2) + Math.Pow(first.Z + 20.25, 2));
+        Check(Math.Abs(apart - 40) < 1, "starts " + apart + " away");
+        Check(Math.Abs(last.X - first.X) + Math.Abs(last.Z - first.Z) > 3, "moves");
+        Check(last.Speed > 1.2f, "changes speed: " + last.Speed);
+        for (int i = 1; i < track.Count; i++)
+        {
+            Check(Math.Abs(track[i].X - track[i - 1].X) < 0.1f, "no jumps");
+        }
+        friend.Stop();
+        Check(Until(() => host.Guest == null, host.Update), "leaves");
+        host.Stop();
+    }
+
+    private static void Refusals()
+    {
+        HostedSession host = Host();
+        RefusedWith(host, new byte[8], null, "join code is wrong");
+        Session guest = Joined(host);
+        RefusedWith(host, null, null, "already has two");
+        guest.Leave();
+        Until(() => host.Guest == null, host.Update);
+        RefusedWith(host, null, Player("Friend", code: 9), "DotMod differs");
+        RefusedWith(host, null, Player("Friend", data: 9), "mod files differ");
+        Raw old = new Raw(host);
+        old.Send(Wire.Message(Kind.Hello, Encoding.ASCII.GetBytes("CWMP"), new byte[] { 99, 0 }));
+        Check(old.Closes(host) && Log.Exists(l => l.Contains("different version")), "other version");
+        host.Stop();
+    }
+
+    private static void RefusedWith(HostedSession host, byte[] secret, Identity me, string reason)
+    {
+        Session guest = Guest(host, secret, me);
+        Check(Until(() => guest.Closed, host.Update, guest.Update), "should be refused: " + reason);
+        Check(guest.CloseReason.Contains(reason), guest.CloseReason);
+    }
+
+    /// <summary>A visitor that sends whatever it likes.</summary>
+    private sealed class Raw
+    {
+        public readonly Socket Socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+
+        public Raw(HostedSession host)
+        {
+            Socket.Connect(IPAddress.Loopback, host.Port);
+        }
+
+        public void Send(byte[] message)
+        {
+            Socket.Send(Wire.Join(BitConverter.GetBytes((ushort)message.Length), message));
+        }
+
+        public bool Closes(HostedSession host)
+        {
+            byte[] buffer = new byte[4096];
+            return Until(() =>
+            {
+                try
+                {
+                    return Socket.Poll(0, SelectMode.SelectRead) && Socket.Receive(buffer) == 0;
+                }
+                catch (SocketException)
+                {
+                    return true;
+                }
+            }, host.Update);
+        }
+    }
+
+    private static void SilentVisitors()
+    {
+        HostedSession host = Host();
+        List<Raw> silent = new List<Raw>();
+        for (int i = 0; i < HostedSession.MaxConnecting; i++)
+        {
+            silent.Add(new Raw(host));
+        }
+        Until(() => false, host.Update);
+        Raw extra = new Raw(host);
+        Check(extra.Closes(host), "one too many");
+        now = Session.HandshakeSeconds + 1;
+        foreach (Raw visitor in silent)
+        {
+            Check(visitor.Closes(host), "silent visitor dropped");
+        }
+        Joined(host);
+        host.Stop();
+    }
+
+    private static void BadSizes()
+    {
+        HostedSession host = Host();
+        foreach (byte[] start in new[] { new byte[] { 0, 0 }, new byte[] { 255, 255 }, new byte[] { 1, 2 } })
+        {
+            Raw visitor = new Raw(host);
+            visitor.Socket.Send(start);
+            Check(visitor.Closes(host), "size " + start[0] + "," + start[1]);
+        }
+        Check(Log.FindAll(l => l.Contains("is not allowed")).Count == 3, "said why");
+        host.Stop();
+    }
+
+    /// <summary>Speaks the handshake by hand, so that it can misbehave afterwards.</summary>
+    private static Raw Intruder(HostedSession host, out Channel channel)
+    {
+        Raw raw = new Raw(host);
+        byte[] nonce = Wire.RandomBytes(32);
+        raw.Send(Wire.PackHello(nonce));
+        byte[] buffer = new byte[1024];
+        Check(Until(() => raw.Socket.Available >= 35, host.Update), "challenge");
+        raw.Socket.Receive(buffer, 35, SocketFlags.None);
+        byte[] hostNonce = Wire.Slice(buffer, 3, 32);
+        raw.Send(Wire.PackIdentity(Kind.Join, Player("Bad"), Wire.Key(Secret), hostNonce, nonce));
+        Check(Until(() => host.Guest != null, host.Update), "joined");
+        channel = new Channel(Wire.Key(Secret), hostNonce, nonce, false);
+        return raw;
+    }
+
+    private static void BadPlayerAfterJoining()
+    {
+        HostedSession host = Host();
+        foreach (string attack in new[] { "forged", "replayed", "unknown", "welcome", "bad mission", "short" })
+        {
+            Channel channel;
+            Raw raw = Intruder(host, out channel);
+            byte[] ping = channel.Seal(Kind.Ping, new byte[0]);
+            if (attack == "forged")
+            {
+                ping[ping.Length - 1] ^= 1;
+            }
+            raw.Send(attack == "short" ? new byte[] { 1 } : ping);
+            if (attack == "replayed")
+            {
+                raw.Send(ping);
+            }
+            else if (attack == "unknown")
+            {
+                raw.Send(channel.Seal((Kind)200, new byte[0]));
+            }
+            else if (attack == "welcome")
+            {
+                raw.Send(channel.Seal(Kind.Welcome, new byte[100]));
+            }
+            else if (attack == "bad mission")
+            {
+                raw.Send(channel.Seal(Kind.Mission, new byte[3]));
+            }
+            Check(raw.Closes(host) && host.Guest == null, attack);
+            Check(Log.Exists(l => l.Contains("bad message")), attack);
+            Log.Clear();
+        }
+        Joined(host);
+        host.Stop();
+    }
+
+    private static void BadPositions()
+    {
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 1e30f, -1e30f, 5001f })
+        {
+            for (int field = 0; field < 7; field++)
+            {
+                byte[] body = Somewhere().Pack();
+                Buffer.BlockCopy(BitConverter.GetBytes(bad), 0, body, 4 + field * 4, 4);
+                Refused(() => SubState.Unpack(body));
+            }
+        }
+        foreach (int at in new[] { 32, 33 })
+        {
+            byte[] body = Somewhere().Pack();
+            body[at] = 77;
+            Refused(() => SubState.Unpack(body));
+        }
+        Refused(() => SubState.Unpack(new byte[SubState.Size + 1]));
+        SubState.Unpack(Somewhere().Pack());
+    }
+
+    private static void Refused(Action read)
+    {
+        try
+        {
+            read();
+        }
+        catch (ProtocolException)
+        {
+            return;
+        }
+        throw new Exception("accepted a bad value");
+    }
+
+    private static void GuestChecksHost()
+    {
+        // A stranger who answers in the host's place, without the secret, must not be trusted.
+        HostedSession impostor = new HostedSession(0, new byte[8], Player("Frank"), () => now, Log.Add);
+        Session guest = Guest(impostor);
+        Check(Until(() => guest.Closed, impostor.Update, guest.Update) && !guest.Connected, "impostor refused");
+        impostor.Stop();
+
+        TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now);
+        Until(() => listener.Pending(), guest.Update);
+        TcpLink link = new TcpLink(listener.AcceptSocket());
+        link.Send(Wire.Message(Kind.Challenge, new byte[32]));
+        link.Send(Wire.PackIdentity(Kind.Welcome, Player("Frank"), new byte[32], new byte[32], new byte[32]));
+        Check(Until(() => guest.Closed, guest.Update) && guest.CloseReason.Contains("secret"), "forged welcome");
+        listener.Stop();
+
+        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now);
+        Check(Until(() => guest.Closed, guest.Update) && guest.CloseReason.Contains("Could not reach"), "nobody there");
+    }
+
+    private static void Flood()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        Until(() => guest.Closed || host.Guest == null, () => guest.SendState(Somewhere()),
+            () => guest.SendState(Somewhere()), () => guest.SendState(Somewhere()), () => guest.SendState(Somewhere()),
+            host.Update, guest.Update);
+        Check(host.Guest == null && Log.Exists(l => l.Contains("too many messages")), "flood stopped");
+        host.Stop();
+    }
+
+    private static void StalledReader()
+    {
+        HostedSession host = Host();
+        Channel channel;
+        Intruder(host, out channel);
+        for (int i = 0; i < 500000 && host.Guest != null; i++)
+        {
+            host.Guest.SendState(Somewhere());
+            if (i % 1000 == 0)
+            {
+                host.Update();
+            }
+        }
+        Check(host.Guest == null, "a player who stops reading is dropped");
+        host.Stop();
+    }
+
+    private static void FreezeIsForgiven()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        guest.SendMission(6);
+        for (int i = 0; i < 600; i++)
+        {
+            guest.SendState(Somewhere());
+        }
+        now = 60;
+        Check(Until(() => host.Guest.PeerStateCount == 600, host.Update), "caught up after 60 s");
+        now = 60 + Session.SilenceSeconds + 1;
+        host.Update();
+        Check(host.Guest == null, "gone after " + Session.SilenceSeconds + " s of silence");
+        host.Stop();
+    }
+
+    private static void Garbage()
+    {
+        Random random = new Random(1);
+        byte[] key = new byte[32];
+        byte[] nonce = new byte[32];
+        byte[] join = Wire.PackIdentity(Kind.Join, Player("Frank"), key, nonce, nonce);
+        join = Wire.Slice(join, 1, join.Length - 1);
+        byte[] state = Somewhere().Pack();
+        Channel channel = new Channel(key, nonce, nonce, true);
+        for (int i = 0; i < 20000; i++)
+        {
+            byte[] noise = new byte[random.Next(0, Wire.MaxMessage)];
+            random.NextBytes(noise);
+            byte[] changedJoin = (byte[])join.Clone();
+            changedJoin[random.Next(join.Length)] ^= (byte)random.Next(1, 256);
+            byte[] changedState = (byte[])state.Clone();
+            changedState[random.Next(state.Length)] = (byte)random.Next(256);
+            bool proven;
+            byte[] ignored;
+            Try(() => { Wire.UnpackIdentity(Kind.Join, noise, key, nonce, nonce, out proven); });
+            Try(() =>
+            {
+                Wire.UnpackIdentity(Kind.Join, changedJoin, key, nonce, nonce, out proven);
+                Check(!proven, "changed introduction accepted");
+            });
+            Try(() => SubState.Unpack(noise));
+            Try(() => SubState.Unpack(changedState));
+            Try(() => Wire.UnpackHello(noise, out ignored));
+            Try(() => { channel.Open(noise, out ignored); Check(false, "noise accepted"); });
+        }
+    }
+
+    private static void Try(Action read)
+    {
+        try
+        {
+            read();
+        }
+        catch (ProtocolException)
+        {
+            // Expected. Any other exception fails the test.
+        }
+    }
+
+    private static void GarbageOnTheWire()
+    {
+        HostedSession host = Host();
+        Random random = new Random(2);
+        for (int i = 0; i < 150; i++)
+        {
+            Raw visitor = new Raw(host);
+            byte[] noise = new byte[random.Next(1, 1500)];
+            random.NextBytes(noise);
+            visitor.Socket.Send(noise);
+            visitor.Socket.Shutdown(SocketShutdown.Send);
+            Check(visitor.Closes(host), "garbage " + i);
+        }
+        Joined(host);
+        host.Stop();
+    }
+
+    private static void Names()
+    {
+        Check(Wire.CleanName("<color=red>a\n/b") == "colorreda" + "b", Wire.CleanName("<color=red>a\n/b"));
+        Check(Wire.CleanName("\u4e2d\u6587") == "Player" && Wire.CleanName(null) == "Player", "fallback");
+        Check(Wire.CleanName(new string('x', 99)).Length == Wire.MaxName, "length");
+    }
+
+    private static void FileHash()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "cwhash" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root + "/default/vessels/usn");
+        Directory.CreateDirectory(root + "/default/language_en");
+        File.WriteAllText(root + "/default/vessels/usn/a.txt", "speed=1\r\n");
+        File.WriteAllText(root + "/default/language_en/a.txt", "hello");
+        File.WriteAllText(root + "/default/weapons.txt", "w");
+        byte[] first = GameFiles.Hash(root);
+        File.WriteAllText(root + "/default/language_en/a.txt", "bonjour");
+        File.WriteAllText(root + "/default/default_keys.txt", "k");
+        File.WriteAllText(root + "/default/vessels/usn/a.txt", "speed=1\n");
+        Check(Wire.SameBytes(first, GameFiles.Hash(root)), "language, keys and line endings do not matter");
+        File.WriteAllText(root + "/default/vessels/usn/a.txt", "speed=2\n");
+        Check(!Wire.SameBytes(first, GameFiles.Hash(root)), "ship data matters");
+        Directory.Delete(root, true);
+    }
+
+    /// <summary>A pretend home router on this machine.</summary>
+    private sealed class Router : IDisposable
+    {
+        public readonly List<string> Calls = new List<string>();
+        public string ExternalAddress = "203.0.113.9";
+        public int AddError;
+        public string Host = "127.0.0.1";
+        public string Description;
+        public bool Chunked;
+        private readonly UdpClient udp = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        private readonly HttpListener http = new HttpListener();
+        private readonly int port;
+
+        public IPEndPoint EndPoint { get { return (IPEndPoint)udp.Client.LocalEndPoint; } }
+
+        public Router()
+        {
+            TcpListener free = new TcpListener(IPAddress.Loopback, 0);
+            free.Start();
+            port = ((IPEndPoint)free.LocalEndpoint).Port;
+            free.Stop();
+            Description = "<root><service><serviceType>urn:schemas-upnp-org:service:Layer3Forwarding:1</serviceType>"
+                + "<controlURL>/wrong</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:"
+                + "WANIPConnection:1</serviceType><controlURL>/ctl</controlURL></service></root>";
+            http.Prefixes.Add("http://127.0.0.1:" + port + "/");
+            http.Start();
+            new Thread(Udp) { IsBackground = true }.Start();
+            new Thread(Http) { IsBackground = true }.Start();
+        }
+
+        private void Udp()
+        {
+            try
+            {
+                while (true)
+                {
+                    IPEndPoint from = null;
+                    udp.Receive(ref from);
+                    byte[] answer = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nLocation: http://" + Host + ":" + port
+                        + "/desc.xml\r\n\r\n");
+                    udp.Send(answer, answer.Length, from);
+                }
+            }
+            catch (SocketException) { }
+            catch (ObjectDisposedException) { }
+        }
+
+        private void Http()
+        {
+            try
+            {
+                while (true)
+                {
+                    HttpListenerContext context = http.GetContext();
+                    string body = new StreamReader(context.Request.InputStream).ReadToEnd();
+                    string action = context.Request.Headers["SOAPAction"] ?? string.Empty;
+                    string answer = Description;
+                    if (context.Request.Url.AbsolutePath == "/ctl")
+                    {
+                        lock (Calls)
+                        {
+                            Calls.Add(action + " " + body);
+                        }
+                        answer = "<NewExternalIPAddress>" + ExternalAddress + "</NewExternalIPAddress>";
+                        if (AddError != 0 && action.Contains("AddPortMapping")
+                            && !(AddError == 725 && body.Contains("<NewLeaseDuration>0<")))
+                        {
+                            context.Response.StatusCode = 500;
+                            answer = "<errorCode>" + AddError + "</errorCode>";
+                        }
+                    }
+                    byte[] bytes = Encoding.UTF8.GetBytes(answer);
+                    context.Response.SendChunked = Chunked;
+                    for (int at = 0; at < bytes.Length; at += 50)
+                    {
+                        context.Response.OutputStream.Write(bytes, at, Math.Min(50, bytes.Length - at));
+                    }
+                    context.Response.Close();
+                }
+            }
+            catch (HttpListenerException) { }
+            catch (IOException) { } // The mod hangs up on an answer that is too long.
+            catch (ObjectDisposedException) { }
+        }
+
+        public PortOpener.Result Ask(out PortOpener opener)
+        {
+            PortOpener asked = opener = new PortOpener(27541, EndPoint);
+            for (int i = 0; i < 800 && asked.State == PortOpener.Result.Working; i++)
+            {
+                Thread.Sleep(10);
+            }
+            return asked.State;
+        }
+
+        public void Dispose()
+        {
+            udp.Close();
+            http.Close();
+        }
+    }
+
+    private static void RouterOpens()
+    {
+        foreach (int error in new[] { 0, 725 })
+        {
+            using (Router router = new Router { AddError = error, Chunked = error == 0 })
+            {
+                PortOpener opener;
+                Check(router.Ask(out opener) == PortOpener.Result.Open, "open, was " + opener.State);
+                Check(opener.PublicAddress.ToString() == "203.0.113.9", "address");
+                Check(router.Calls.Exists(c => c.Contains("AddPortMapping") && c.Contains("<NewInternalClient>127.0.0.1<")
+                    && c.Contains("<NewExternalPort>27541<")), "asked for the right port");
+                opener.Stop();
+                opener.Wait(3000);
+                Check(router.Calls.Exists(c => c.Contains("DeletePortMapping")), "closed again");
+            }
+        }
+    }
+
+    private static void RouterProblems()
+    {
+        PortOpener opener;
+        using (Router router = new Router { AddError = 718 })
+        {
+            Check(router.Ask(out opener) == PortOpener.Result.Refused, "refused, was " + opener.State);
+        }
+        foreach (string shared in new[] { "100.70.1.1", "192.168.1.5", "0.0.0.0", "999.1.1.1" })
+        {
+            using (Router router = new Router { ExternalAddress = shared })
+            {
+                Check(router.Ask(out opener) == PortOpener.Result.NotReachable, shared + " was " + opener.State);
+            }
+        }
+        using (Router router = new Router { Host = "198.51.100.1" })
+        {
+            Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "points elsewhere, was " + opener.State);
+        }
+        using (Router router = new Router { Description = "<service>" + new string('x', 1000000) })
+        {
+            Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "huge answer, was " + opener.State);
+        }
+    }
+
+    private static void PublicAddresses()
+    {
+        foreach (string home in new[] { "10.1.1.1", "172.16.0.1", "192.168.0.1", "100.64.0.1", "127.0.0.1", "224.0.0.1" })
+        {
+            Check(!PortOpener.IsPublic(IPAddress.Parse(home)), home);
+        }
+        Check(PortOpener.IsPublic(IPAddress.Parse("8.8.8.8")) && PortOpener.IsPublic(IPAddress.Parse("172.32.0.1")), "public");
+    }
+}

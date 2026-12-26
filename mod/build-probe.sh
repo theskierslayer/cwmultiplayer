@@ -11,5 +11,5 @@ mcs -nologo -target:library -langversion:6 -nostdlib -noconfig \
   -r:"$managed/mscorlib.dll" -r:"$managed/System.dll" -r:"$managed/System.Core.dll" \
   -r:"$managed/UnityEngine.dll" -r:"$managed/UnityEngine.UI.dll" -r:"$managed/Assembly-CSharp.dll" \
   -r:"$core/BepInEx.dll" -r:"$core/0Harmony.dll" \
-  "$here"/probe/*.cs
+  "$here"/net/*.cs "$here"/probe/*.cs
 echo "built build/CWMultiplayer.Probe.dll"

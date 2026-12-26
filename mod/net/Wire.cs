@@ -1,0 +1,309 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace CWMultiplayer.Net
+{
+    /// <summary>The other side sent something that is not allowed. The connection is then closed.</summary>
+    public sealed class ProtocolException : Exception
+    {
+        public ProtocolException(string message) : base(message) { }
+    }
+
+    public enum Kind : byte
+    {
+        Hello = 1, Challenge, Join, Welcome, Reject,
+        Mission = 10, State, Ping, Leave,
+    }
+
+    public enum Refusal : byte
+    {
+        None, WrongCode, Full, OtherVersion, OtherGameCode, OtherGameData,
+    }
+
+    /// <summary>What a player must have in common with the other one, plus their name.</summary>
+    public sealed class Identity
+    {
+        public readonly string Name;
+        public readonly byte[] GameCode; // 16 bytes, identifies Assembly-CSharp.dll
+        public readonly byte[] GameData; // 32 bytes, hash of the files that affect a fight
+
+        public Identity(string name, byte[] gameCode, byte[] gameData)
+        {
+            Name = Wire.CleanName(name);
+            GameCode = gameCode;
+            GameData = gameData;
+        }
+    }
+
+    /// <summary>
+    /// Where a sub is, in the game's own units: 1 is about 75 yards, sea level is y = 1000, and speed is
+    /// a tenth of the knots.
+    /// </summary>
+    public struct SubState
+    {
+        public const int Size = 4 + 7 * 4 + 2;
+
+        public uint TimeMs;
+        public float X, Y, Z, Pitch, Heading, Roll, Speed;
+        public sbyte Telegraph;
+        public bool Cavitating;
+
+        public byte[] Pack()
+        {
+            using (MemoryStream stream = new MemoryStream(Size))
+            {
+                BinaryWriter w = new BinaryWriter(stream);
+                w.Write(TimeMs);
+                foreach (float value in new[] { X, Y, Z, Pitch, Heading, Roll, Speed })
+                {
+                    w.Write(value);
+                }
+                w.Write(Telegraph);
+                w.Write(Cavitating);
+                return stream.ToArray();
+            }
+        }
+
+        public static SubState Unpack(byte[] body)
+        {
+            if (body.Length != Size)
+            {
+                throw new ProtocolException("position message has the wrong size");
+            }
+            SubState s = new SubState();
+            s.TimeMs = BitConverter.ToUInt32(body, 0);
+            s.X = Number(body, 4, -5000f, 5000f);
+            s.Y = Number(body, 8, 900f, 1001f);
+            s.Z = Number(body, 12, -5000f, 5000f);
+            s.Pitch = Number(body, 16, -360f, 360f);
+            s.Heading = Number(body, 20, -360f, 360f);
+            s.Roll = Number(body, 24, -360f, 360f);
+            s.Speed = Number(body, 28, -3f, 7f);
+            s.Telegraph = (sbyte)body[32];
+            if (s.Telegraph < -1 || s.Telegraph > 10 || body[33] > 1)
+            {
+                throw new ProtocolException("position message has a value out of range");
+            }
+            s.Cavitating = body[33] == 1;
+            return s;
+        }
+
+        private static float Number(byte[] body, int at, float low, float high)
+        {
+            float value = BitConverter.ToSingle(body, at);
+            // Written so that NaN, which fails every comparison, is refused too.
+            if (!(value >= low && value <= high))
+            {
+                throw new ProtocolException("position message has a value out of range");
+            }
+            return value;
+        }
+    }
+
+    /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
+    public static class Wire
+    {
+        public const ushort Version = 1;
+        public const int MaxMessage = 512;
+        public const int NonceSize = 32;
+        public const int ProofSize = 32;
+        public const int TagSize = 16;
+        public const int MaxName = 24;
+
+        private static readonly byte[] Magic = Encoding.ASCII.GetBytes("CWMP");
+        private static readonly RandomNumberGenerator Random = new RNGCryptoServiceProvider();
+
+        public static byte[] RandomBytes(int count)
+        {
+            byte[] bytes = new byte[count];
+            Random.GetBytes(bytes);
+            return bytes;
+        }
+
+        public static byte[] Message(Kind kind, params byte[][] parts)
+        {
+            byte[] body = Join(parts);
+            byte[] message = new byte[body.Length + 1];
+            message[0] = (byte)kind;
+            Buffer.BlockCopy(body, 0, message, 1, body.Length);
+            return message;
+        }
+
+        public static byte[] Join(params byte[][] parts)
+        {
+            int size = 0;
+            foreach (byte[] part in parts)
+            {
+                size += part.Length;
+            }
+            byte[] all = new byte[size];
+            int at = 0;
+            foreach (byte[] part in parts)
+            {
+                Buffer.BlockCopy(part, 0, all, at, part.Length);
+                at += part.Length;
+            }
+            return all;
+        }
+
+        public static byte[] Slice(byte[] from, int start, int count)
+        {
+            byte[] part = new byte[count];
+            Buffer.BlockCopy(from, start, part, 0, count);
+            return part;
+        }
+
+        public static bool SameBytes(byte[] a, byte[] b)
+        {
+            if (a.Length != b.Length)
+            {
+                return false;
+            }
+            int difference = 0; // Always reads everything, so timing tells an attacker nothing.
+            for (int i = 0; i < a.Length; i++)
+            {
+                difference |= a[i] ^ b[i];
+            }
+            return difference == 0;
+        }
+
+        public static byte[] Mac(byte[] key, string purpose, params byte[][] parts)
+        {
+            using (HMACSHA256 mac = new HMACSHA256(key))
+            {
+                return mac.ComputeHash(Join(Encoding.ASCII.GetBytes(purpose), Join(parts)));
+            }
+        }
+
+        public static byte[] Key(byte[] secret)
+        {
+            return Mac(secret, "CWMP session");
+        }
+
+        public static byte[] PackHello(byte[] nonce)
+        {
+            return Message(Kind.Hello, Magic, BitConverter.GetBytes(Version), nonce);
+        }
+
+        /// <summary>Returns the version; the nonce is only read when the version is ours.</summary>
+        public static ushort UnpackHello(byte[] body, out byte[] nonce)
+        {
+            nonce = null;
+            if (body.Length < Magic.Length + 2 || !SameBytes(Slice(body, 0, Magic.Length), Magic))
+            {
+                throw new ProtocolException("not a Cold Waters multiplayer player");
+            }
+            ushort version = BitConverter.ToUInt16(body, Magic.Length);
+            if (version == Version)
+            {
+                if (body.Length != Magic.Length + 2 + NonceSize)
+                {
+                    throw new ProtocolException("hello message has the wrong size");
+                }
+                nonce = Slice(body, Magic.Length + 2, NonceSize);
+            }
+            return version;
+        }
+
+        /// <summary>Identity followed by a proof that its sender knows the session's secret.</summary>
+        public static byte[] PackIdentity(Kind kind, Identity me, byte[] key, byte[] hostNonce, byte[] guestNonce)
+        {
+            byte[] signed = Join(me.GameCode, me.GameData, Encoding.ASCII.GetBytes(me.Name));
+            return Message(kind, signed, Mac(key, kind.ToString(), hostNonce, guestNonce, signed));
+        }
+
+        public static Identity UnpackIdentity(Kind kind, byte[] body, byte[] key, byte[] hostNonce,
+            byte[] guestNonce, out bool proven)
+        {
+            int nameSize = body.Length - 16 - 32 - ProofSize;
+            if (nameSize < 1 || nameSize > MaxName)
+            {
+                throw new ProtocolException("introduction has the wrong size");
+            }
+            byte[] signed = Slice(body, 0, body.Length - ProofSize);
+            proven = SameBytes(Mac(key, kind.ToString(), hostNonce, guestNonce, signed),
+                Slice(body, signed.Length, ProofSize));
+            StringBuilder name = new StringBuilder(nameSize);
+            for (int i = 48; i < signed.Length; i++)
+            {
+                if (!NameCharacter((char)signed[i]))
+                {
+                    throw new ProtocolException("player name has characters that are not allowed");
+                }
+                name.Append((char)signed[i]);
+            }
+            return new Identity(name.ToString(), Slice(signed, 0, 16), Slice(signed, 16, 32));
+        }
+
+        /// <summary>Leaves only characters that cannot act as markup, a path or a line break.</summary>
+        public static string CleanName(string name)
+        {
+            StringBuilder clean = new StringBuilder();
+            foreach (char c in name ?? string.Empty)
+            {
+                if (NameCharacter(c) && clean.Length < MaxName)
+                {
+                    clean.Append(c);
+                }
+            }
+            string result = clean.ToString().Trim();
+            return result.Length == 0 ? "Player" : result;
+        }
+
+        private static bool NameCharacter(char c)
+        {
+            return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+                || c == ' ' || c == '_' || c == '-' || c == '.';
+        }
+    }
+
+    /// <summary>
+    /// Seals and opens messages after the handshake. The tag covers a counter that is never sent, so a
+    /// forged, repeated, dropped or reordered message fails.
+    /// </summary>
+    public sealed class Channel
+    {
+        private readonly byte[] sendKey;
+        private readonly byte[] receiveKey;
+        private ulong sent;
+        private ulong received;
+
+        public Channel(byte[] key, byte[] hostNonce, byte[] guestNonce, bool isHost)
+        {
+            byte[] toHost = Wire.Mac(key, "to host", hostNonce, guestNonce);
+            byte[] toGuest = Wire.Mac(key, "to guest", hostNonce, guestNonce);
+            sendKey = isHost ? toGuest : toHost;
+            receiveKey = isHost ? toHost : toGuest;
+        }
+
+        public byte[] Seal(Kind kind, byte[] body)
+        {
+            byte[] plain = Wire.Message(kind, body);
+            return Wire.Join(plain, Tag(sendKey, sent++, plain));
+        }
+
+        public Kind Open(byte[] message, out byte[] body)
+        {
+            int size = message.Length - Wire.TagSize;
+            if (size < 1)
+            {
+                throw new ProtocolException("message too short");
+            }
+            byte[] plain = Wire.Slice(message, 0, size);
+            if (!Wire.SameBytes(Tag(receiveKey, received, plain), Wire.Slice(message, size, Wire.TagSize)))
+            {
+                throw new ProtocolException("message failed its authenticity check");
+            }
+            received++;
+            body = Wire.Slice(plain, 1, size - 1);
+            return (Kind)plain[0];
+        }
+
+        private static byte[] Tag(byte[] key, ulong number, byte[] plain)
+        {
+            return Wire.Slice(Wire.Mac(key, "message", BitConverter.GetBytes(number), plain), 0, Wire.TagSize);
+        }
+    }
+}

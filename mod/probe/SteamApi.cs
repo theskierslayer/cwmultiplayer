@@ -22,6 +22,7 @@ namespace CWMultiplayer.Probe
         internal readonly GetPointer Friends;
         internal readonly GetPointer Matchmaking;
         internal readonly GetPointer Utils;
+        internal readonly GetPointer Networking;
         internal readonly SelfToUInt GetAppID;
         internal readonly SelfToByte IsOverlayEnabled;
         internal readonly SelfWithId ActivateGameOverlayInviteDialog;
@@ -29,6 +30,16 @@ namespace CWMultiplayer.Probe
         internal readonly SelfWithIdToId JoinLobby;
         internal readonly SelfWithId LeaveLobby;
         internal readonly SelfWithIdToInt GetNumLobbyMembers;
+        internal readonly SelfWithIdAndIndexToId GetLobbyMemberByIndex;
+        internal readonly SelfWithIdToId GetLobbyOwner;
+        internal readonly GetLobbyText GetLobbyData;
+        internal readonly SetLobbyText SetLobbyData;
+        internal readonly SelfToPointer GetPersonaName;
+        internal readonly SendPacket SendP2PPacket;
+        internal readonly PacketAvailable IsP2PPacketAvailable;
+        internal readonly ReadPacket ReadP2PPacket;
+        internal readonly SelfWithIdToByte AcceptP2PSessionWithUser;
+        internal readonly SelfWithIdToByte CloseP2PSessionWithUser;
 
         private readonly IntPtr library;
 
@@ -46,6 +57,7 @@ namespace CWMultiplayer.Probe
             Friends = Find<GetPointer>("SteamAPI_SteamFriends_v017");
             Matchmaking = Find<GetPointer>("SteamAPI_SteamMatchmaking_v009");
             Utils = Find<GetPointer>("SteamAPI_SteamUtils_v010");
+            Networking = Find<GetPointer>("SteamAPI_SteamNetworking_v006");
             GetAppID = Find<SelfToUInt>("SteamAPI_ISteamUtils_GetAppID");
             IsOverlayEnabled = Find<SelfToByte>("SteamAPI_ISteamUtils_IsOverlayEnabled");
             ActivateGameOverlayInviteDialog = Find<SelfWithId>("SteamAPI_ISteamFriends_ActivateGameOverlayInviteDialog");
@@ -53,6 +65,16 @@ namespace CWMultiplayer.Probe
             JoinLobby = Find<SelfWithIdToId>("SteamAPI_ISteamMatchmaking_JoinLobby");
             LeaveLobby = Find<SelfWithId>("SteamAPI_ISteamMatchmaking_LeaveLobby");
             GetNumLobbyMembers = Find<SelfWithIdToInt>("SteamAPI_ISteamMatchmaking_GetNumLobbyMembers");
+            GetLobbyMemberByIndex = Find<SelfWithIdAndIndexToId>("SteamAPI_ISteamMatchmaking_GetLobbyMemberByIndex");
+            GetLobbyOwner = Find<SelfWithIdToId>("SteamAPI_ISteamMatchmaking_GetLobbyOwner");
+            GetLobbyData = Find<GetLobbyText>("SteamAPI_ISteamMatchmaking_GetLobbyData");
+            SetLobbyData = Find<SetLobbyText>("SteamAPI_ISteamMatchmaking_SetLobbyData");
+            GetPersonaName = Find<SelfToPointer>("SteamAPI_ISteamFriends_GetPersonaName");
+            SendP2PPacket = Find<SendPacket>("SteamAPI_ISteamNetworking_SendP2PPacket");
+            IsP2PPacketAvailable = Find<PacketAvailable>("SteamAPI_ISteamNetworking_IsP2PPacketAvailable");
+            ReadP2PPacket = Find<ReadPacket>("SteamAPI_ISteamNetworking_ReadP2PPacket");
+            AcceptP2PSessionWithUser = Find<SelfWithIdToByte>("SteamAPI_ISteamNetworking_AcceptP2PSessionWithUser");
+            CloseP2PSessionWithUser = Find<SelfWithIdToByte>("SteamAPI_ISteamNetworking_CloseP2PSessionWithUser");
         }
 
         private T Find<T>(string name) where T : class
@@ -83,6 +105,18 @@ namespace CWMultiplayer.Probe
         [UnmanagedFunctionPointer(Cdecl)] internal delegate void SelfWithId(IntPtr self, ulong id);
         [UnmanagedFunctionPointer(Cdecl)] internal delegate ulong SelfWithIdToId(IntPtr self, ulong id);
         [UnmanagedFunctionPointer(Cdecl)] internal delegate int SelfWithIdToInt(IntPtr self, ulong id);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate byte SelfWithIdToByte(IntPtr self, ulong id);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate ulong SelfWithIdAndIndexToId(IntPtr self, ulong id, int index);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate IntPtr SelfToPointer(IntPtr self);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate IntPtr GetLobbyText(IntPtr self, ulong lobby,
+            [MarshalAs(UnmanagedType.LPStr)] string key);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate byte SetLobbyText(IntPtr self, ulong lobby,
+            [MarshalAs(UnmanagedType.LPStr)] string key, [MarshalAs(UnmanagedType.LPStr)] string value);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate byte SendPacket(IntPtr self, ulong to, IntPtr data,
+            uint size, int sendType, int channel);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate byte PacketAvailable(IntPtr self, out uint size, int channel);
+        [UnmanagedFunctionPointer(Cdecl)] internal delegate byte ReadPacket(IntPtr self, IntPtr buffer,
+            uint bufferSize, out uint size, out ulong from, int channel);
         [UnmanagedFunctionPointer(Cdecl)] internal delegate ulong CreateLobbyCall(IntPtr self, int type, int maxMembers);
     }
 }

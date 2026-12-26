@@ -1,10 +1,12 @@
 # cwmultiplayer
 
-Multiplayer for Cold Waters. Early stage: there is no playable multiplayer yet.
+Multiplayer for Cold Waters. Early stage: two games can connect, but there are no shared weapons or damage yet.
 
 - [Feasibility and plan](docs/plan.md)
-- `mod/probe`: a small test mod that checks we can control an enemy sub in the real game
+- `mod/probe`: the mod itself, still an early test version: menu page, Steam, and the friend's sub in your mission
+- `mod/net`: hosting, joining and the message format, with no ties to the game
+- `tests/run.sh`: tests for `mod/net`, including forged, oversized and random messages
 - `tools/HookCheck.cs`: checks the test mod's hooks against a given copy of the game code
 
-Build the probe with Mono: `mod/build-probe.sh <game Managed folder> <BepInEx 5 x86 core folder>`.
+Build the mod with Mono: `mod/build-probe.sh <game Managed folder> <BepInEx 5 x86 core folder>`.
 You need your own copy of the game. No game files are stored here.

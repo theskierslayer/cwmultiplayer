@@ -1,0 +1,353 @@
+using System;
+using System.IO;
+using System.Net;
+using System.Threading;
+using CWMultiplayer.Net;
+using UnityEngine;
+
+namespace CWMultiplayer.Probe
+{
+    /// <summary>Hosting, joining, and what the two games tell each other during a mission.</summary>
+    internal sealed class Multiplayer
+    {
+        private const int PreferredPort = 27541;
+        private const float SendSeconds = 0.1f;
+        private const int SingleMissions = 1000;
+        private const int Training = 2000;
+
+        private readonly Action<string> report;
+        private readonly SteamFriends steam;
+        private readonly byte[] gameCode = typeof(Vessel).Module.ModuleVersionId.ToByteArray();
+        private volatile byte[] gameData;
+        private volatile string gameDataError;
+        private HostedSession hosted;
+        private PortOpener opener;
+        private byte[] secret;
+        private Session joined;
+        private SimulatedFriend simulated;
+        private Session announcedTo;
+        private bool wasBackground;
+        private int mission;
+        private int warnedMission;
+        private float nextSend;
+
+        internal Multiplayer(Action<string> report, SteamFriends steam)
+        {
+            this.report = report;
+            this.steam = steam;
+            steam.FriendArrived = link => { if (hosted != null) { hosted.Add(link); } else { link.Close(); } };
+            steam.InviteAccepted = (link, key) => Join(link, key);
+            string assets = Application.streamingAssetsPath;
+            Thread reader = new Thread(() =>
+            {
+                try
+                {
+                    gameData = GameFiles.Hash(assets);
+                }
+                catch (Exception e)
+                {
+                    gameDataError = "Could not read the game's data files: " + e.Message;
+                }
+            });
+            reader.IsBackground = true;
+            reader.Start();
+        }
+
+        internal bool Hosting { get { return hosted != null; } }
+
+        internal bool Joining { get { return joined != null; } }
+
+        internal bool Simulating { get { return simulated != null; } }
+
+        internal bool SteamReady { get { return steam.Ready; } }
+
+        /// <summary>The other player, or null while there is none.</summary>
+        internal Session Friend
+        {
+            get
+            {
+                Session session = hosted != null ? hosted.Guest : joined;
+                return session != null && session.Connected ? session : null;
+            }
+        }
+
+        internal PortOpener.Result Router { get { return opener == null ? PortOpener.Result.Refused : opener.State; } }
+
+        internal int Port { get { return hosted.Port; } }
+
+        /// <summary>The code to give away. A hand-typed public address wins over what the router said.</summary>
+        internal string Code(string typedAddress)
+        {
+            IPAddress address;
+            if (hosted.Port == 0)
+            {
+                return string.Empty;
+            }
+            if (!TryPublicAddress(typedAddress, out address))
+            {
+                address = Router == PortOpener.Result.Open ? opener.PublicAddress
+                    : PortOpener.LocalAddress(IPAddress.Parse("192.0.2.1")); // Reserved for examples: nothing is sent.
+            }
+            return new JoinCode(address, hosted.Port, secret).ToString();
+        }
+
+        internal static bool TryPublicAddress(string text, out IPAddress address)
+        {
+            text = (text ?? string.Empty).Trim();
+            return IPAddress.TryParse(text, out address) && address.ToString() == text && PortOpener.IsPublic(address);
+        }
+
+        internal void Host()
+        {
+            Identity me;
+            if (!TryIdentify(out me))
+            {
+                return;
+            }
+            Leave();
+            secret = Wire.RandomBytes(JoinCode.SecretSize);
+            hosted = new HostedSession(PreferredPort, secret, me, Clock, report);
+            opener = hosted.Port == 0 ? null : new PortOpener(hosted.Port);
+            steam.Host(secret);
+            Begin();
+            report("Hosting. Invite a friend.");
+        }
+
+        internal void Join(string code)
+        {
+            JoinCode parsed;
+            if (!JoinCode.TryParse(code, out parsed))
+            {
+                report("That join code is not complete or has a typing mistake.");
+                return;
+            }
+            Join(new TcpLink(parsed.Address, parsed.Port), parsed.Secret);
+        }
+
+        internal void Invite()
+        {
+            steam.Invite();
+        }
+
+        internal void Simulate()
+        {
+            Identity me;
+            if (hosted != null && hosted.Port != 0 && simulated == null && TryIdentify(out me))
+            {
+                simulated = new SimulatedFriend(hosted.Port, secret, me, Clock);
+            }
+        }
+
+        internal void Leave()
+        {
+            LeaveSession();
+            steam.LeaveLobby();
+        }
+
+        private void LeaveSession()
+        {
+            if (simulated != null)
+            {
+                simulated.Stop();
+                simulated = null;
+            }
+            if (joined != null)
+            {
+                joined.Leave();
+                joined = null;
+                Application.runInBackground = wasBackground;
+            }
+            if (hosted != null)
+            {
+                hosted.Stop();
+                hosted = null;
+                Application.runInBackground = wasBackground;
+            }
+            if (opener != null)
+            {
+                opener.Stop();
+                opener = null;
+            }
+        }
+
+        internal void Quit()
+        {
+            PortOpener router = opener;
+            Leave();
+            if (router != null)
+            {
+                router.Wait(2000);
+            }
+        }
+
+        internal void MissionLoaded()
+        {
+            mission = CurrentMission();
+            warnedMission = 0;
+            announcedTo = null;
+            RemoteSub.Forget();
+            if (Friend == null)
+            {
+                return;
+            }
+            if (mission < 0)
+            {
+                report("Campaign battles cannot be shared. Pick a Single Mission instead.");
+                return;
+            }
+            if (!RemoteSub.Take())
+            {
+                report("This mission has no enemy submarine to stand in for your friend. Try The Duel.");
+                return;
+            }
+            // Both games start the player in the same place, so the joining player takes the enemy's.
+            if (joined != null)
+            {
+                RemoteSub.SwapPlaces();
+            }
+        }
+
+        internal void Update()
+        {
+            if (hosted != null)
+            {
+                hosted.Update();
+            }
+            if (joined != null)
+            {
+                bool wasConnected = joined.Connected;
+                joined.Update();
+                if (!wasConnected && joined.Connected)
+                {
+                    report("Joined " + joined.Peer.Name + "'s session.");
+                }
+                if (joined.Closed)
+                {
+                    report(joined.CloseReason);
+                    joined = null;
+                    Application.runInBackground = wasBackground;
+                    steam.LeaveLobby();
+                }
+            }
+            if (simulated != null)
+            {
+                simulated.Update();
+                if (!simulated.Active)
+                {
+                    simulated = null;
+                }
+            }
+            if (mission != 0 && BackInMenu())
+            {
+                mission = 0;
+                RemoteSub.Forget();
+                announcedTo = null; // Tells the friend.
+            }
+            Exchange();
+        }
+
+        /// <summary>Moves the friend's sub. Runs with the game's own movement.</summary>
+        internal void FixedUpdate()
+        {
+            RemoteSub.Move(Time.realtimeSinceStartup, Time.deltaTime);
+        }
+
+        private void Exchange()
+        {
+            Session friend = Friend;
+            if (friend != announcedTo)
+            {
+                announcedTo = friend;
+                warnedMission = 0;
+                if (friend != null)
+                {
+                    friend.SendMission(mission);
+                    if (mission > 0 && RemoteSub.Vessel == null)
+                    {
+                        RemoteSub.Take(); // They joined while we were already in a mission.
+                    }
+                }
+            }
+            if (friend == null || mission <= 0)
+            {
+                return;
+            }
+            if (friend.PeerMission != mission)
+            {
+                if (friend.PeerMission != 0 && friend.PeerMission != warnedMission)
+                {
+                    warnedMission = friend.PeerMission;
+                    report(friend.Peer.Name + " is in a different mission. Both of you must pick the same one.");
+                }
+                return;
+            }
+            if (friend.PeerStateCount > 0 && RemoteSub.Vessel != null)
+            {
+                if (RemoteSub.Follow(friend.PeerState, friend.PeerStateCount, Time.realtimeSinceStartup))
+                {
+                    report(friend.Peer.Name + "'s sub is in your mission.");
+                }
+            }
+            if (Time.realtimeSinceStartup >= nextSend && RemoteSub.Player != null)
+            {
+                nextSend = Time.realtimeSinceStartup + SendSeconds;
+                friend.SendState(RemoteSub.Read(RemoteSub.Player));
+            }
+        }
+
+        private void Join(ILink link, byte[] key)
+        {
+            Identity me;
+            if (!TryIdentify(out me))
+            {
+                link.Close();
+                return;
+            }
+            LeaveSession(); // But not the Steam lobby, which is where this link may come from.
+            joined = new Session(link, false, key, me, Clock);
+            Begin();
+            report("Connecting to the host");
+        }
+
+        private void Begin()
+        {
+            // Otherwise the game stops, and the connection with it, whenever its window is not in front.
+            wasBackground = Application.runInBackground;
+            Application.runInBackground = true;
+        }
+
+        private bool TryIdentify(out Identity me)
+        {
+            me = null;
+            if (gameData == null)
+            {
+                report(gameDataError ?? "Still reading the game's data files. Try again in a few seconds.");
+                return false;
+            }
+            me = new Identity(steam.MyName, gameCode, gameData);
+            return true;
+        }
+
+        private static double Clock()
+        {
+            return Time.realtimeSinceStartup;
+        }
+
+        private static bool BackInMenu()
+        {
+            // The first page is the main menu. The options page can also open during a mission.
+            UIFunctions ui = UIFunctions.globaluifunctions;
+            return ui != null && ui.menuSystem != null && ui.menuSystem.Length > 0 && ui.menuSystem[0] != null
+                && ui.menuSystem[0].activeInHierarchy;
+        }
+
+        /// <summary>A number both games agree on, or -1 for a mission that cannot be shared.</summary>
+        private static int CurrentMission()
+        {
+            int number = UIFunctions.globaluifunctions.missionmanager.currentMission;
+            return GameDataManager.trainingMode ? Training + number
+                : GameDataManager.missionMode ? SingleMissions + number
+                : -1;
+        }
+    }
+}
