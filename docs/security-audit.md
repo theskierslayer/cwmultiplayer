@@ -28,13 +28,14 @@ The mod is C#, which checks every array access; the only direct memory use is th
 | 9 | Low | The scripts looked for PowerShell and curl by name, so a planted copy could run instead. Removing DotMod could follow a folder link. | Full Windows paths, HTTPS only, and links are refused. | None yet |
 | 10 | Low | Sending through Steam after it was shut down could crash the game while quitting. | Refused. | None: needs Steam |
 
+Commit d124c73 fixed one more: a friend could send an engine order that the game does not have, which can cause errors inside it.
+
 `HostileFriend` also sends random content in every kind of message from a friend who has the right code.
 
 ## Being fixed with the campaign work
 
 These are in files that are being changed there:
 
-- The engine order received from a friend may be -1 to 10, but the game has 7 engine orders. Others can cause errors inside the game.
 - If the game cannot build a friend's torpedo or noisemaker, the attempt repeats and leaves objects behind.
 - A friend who keeps changing mission can fill the log.
 
@@ -52,4 +53,12 @@ These are in files that are being changed there:
 ## Third-party files
 
 `steam_api.dll` carries a valid signature by Valve Corp. The DotMod installer uses one fixed DotMod version.
-The BepInEx files have not been compared with the official release yet.
+
+The mod loads through BepInEx 5.4.23.2. Its 13 program files were compared with BepInExPack 5.4.2304 from thunderstore.io:
+
+- 7 are identical: Harmony, Mono.Cecil and MonoMod.
+- 5 are BepInEx's own files, built from a different version. They use no kinds of system functions that the published ones do not.
+- `winhttp.dll`, the 32-bit loader, has no published counterpart there. The text inside it matches Unity Doorstop 4.3.0,
+  and it shows no network functions of its own.
+
+So nothing suspicious was found, but the last six were not matched to an official file.

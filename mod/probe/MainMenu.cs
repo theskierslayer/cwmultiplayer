@@ -13,11 +13,16 @@ namespace CWMultiplayer.Probe
         private const string TemplateName = "Single Mission";
         private const float DesignHeight = 720f;
 
+        private static readonly string[] BattleCounts = Numbers(CampaignSettings.MaxBattles, " battle", " battles");
+        private static readonly string[] EnemyCounts = Numbers(CampaignSettings.MaxEnemies, " in battle 1", " in battle 1");
+        private static readonly string[] Growth = { "The same number", "One more each battle" };
+
         private readonly Multiplayer match;
         private readonly Func<string> status;
         private GameObject builtFor;
         private bool wasShown;
         private bool wasInSession;
+        private bool campaignPage;
         private List<string> list; // The open list of choices, or null.
         private string listTitle;
         private Action<int> listPicked;
@@ -53,7 +58,9 @@ namespace CWMultiplayer.Probe
             // Back from a mission, or just accepted an invite: go to the lobby without being asked.
             bool shown = builtFor.activeInHierarchy;
             bool inSession = match.Friend != null || match.Joining;
-            if (shown && inSession && (!wasShown || !wasInSession))
+            bool fromBattle = shown && match.Campaign.TakeComeBack();
+            campaignPage |= fromBattle;
+            if (shown && (fromBattle || inSession && (!wasShown || !wasInSession)))
             {
                 Open();
                 ProbePlugin.Log.LogInfo("menu: lobby opened by itself");
@@ -75,11 +82,21 @@ namespace CWMultiplayer.Probe
             float width = Screen.width / scale;
             GUILayout.BeginArea(new Rect((width - 560f) / 2f, 110f, 560f, 500f), "Multiplayer (test version)", GUI.skin.window);
             GUILayout.Space(10f);
-            if (match.Friend == null)
+            bool alone = !match.Hosting && !match.Joining;
+            campaignPage &= alone;
+            if (match.Friend == null && !campaignPage)
             {
                 list = null;
             }
-            if (match.Friend != null)
+            if (list != null)
+            {
+                DrawList();
+            }
+            else if (campaignPage)
+            {
+                DrawCampaign(match.Campaign);
+            }
+            else if (match.Friend != null)
             {
                 DrawConnected();
             }
@@ -123,6 +140,110 @@ namespace CWMultiplayer.Probe
                 match.Join(codeToJoin);
             }
             GUILayout.EndHorizontal();
+            GUILayout.Space(16f);
+            GUILayout.Label("Or fight enemy subs that the computer commands:");
+            if (GUILayout.Button(match.Campaign.Started ? "Continue your campaign" : "Custom campaign", GUILayout.Height(36f)))
+            {
+                campaignPage = true;
+            }
+        }
+
+        private void DrawCampaign(Campaign campaign)
+        {
+            CampaignSettings settings = campaign.Settings;
+            if (!campaign.Started)
+            {
+                DrawCampaignMaker(campaign);
+            }
+            else if (settings.Finished)
+            {
+                GUILayout.Box("Campaign won: all " + settings.Battles + " battles on "
+                    + Difficulty.Names[settings.Difficulty] + ".", GUILayout.Height(40f));
+                if (GUILayout.Button("Make a new campaign", GUILayout.Height(34f)))
+                {
+                    campaign.GiveUp();
+                }
+            }
+            else
+            {
+                GUILayout.Label("Battles won: " + settings.Cleared + " of " + settings.Battles + "     Difficulty: "
+                    + Difficulty.Names[settings.Difficulty] + "     Enemies: " + campaign.OpponentName);
+                if (campaign.LastResult != null)
+                {
+                    GUILayout.Box(campaign.LastResult);
+                }
+                GUILayout.Space(8f);
+                GUILayout.Label("Battle " + (settings.Cleared + 1) + ": "
+                    + Campaign.Count(settings.EnemiesIn(settings.Cleared)) + ". Sink them all to win it.");
+                DrawMySub(campaign);
+                GUILayout.Space(8f);
+                if (GUILayout.Button("Start battle " + (settings.Cleared + 1), GUILayout.Height(36f)))
+                {
+                    match.StartBattle();
+                }
+                GUILayout.Label("You start each battle with a repaired and fully loaded sub.");
+                GUILayout.Space(8f);
+                if (GUILayout.Button("Give up this campaign and make a new one", GUILayout.Height(28f)))
+                {
+                    campaign.GiveUp();
+                }
+            }
+            DrawCampaignLeave();
+        }
+
+        private void DrawCampaignMaker(Campaign campaign)
+        {
+            CampaignSettings settings = campaign.Settings;
+            DrawMySub(campaign);
+            if (DrawChoice("Enemies", campaign.OpponentName, true))
+            {
+                Choose("Choose who to fight", campaign.OpponentNames, picked => campaign.Settings.Opponents = (ushort)picked);
+            }
+            if (DrawChoice("Map", campaign.MapName(settings.Map), true))
+            {
+                List<string> maps = new List<string> { campaign.MapName(0) };
+                maps.AddRange(Duels.Maps.ConvertAll(map => map.Name));
+                Choose("Choose a map", maps,
+                    picked => campaign.Settings.Map = (ushort)(picked == 0 ? 0 : Duels.Maps[picked - 1].Number));
+            }
+            campaign.Settings.Difficulty = DrawStep("Difficulty", Difficulty.Names, settings.Difficulty, true);
+            campaign.Settings.Battles = (byte)(1 + DrawStep("Battles", BattleCounts, settings.Battles - 1, true));
+            campaign.Settings.Enemies = (byte)(1 + DrawStep("Enemy subs", EnemyCounts, settings.Enemies - 1, true));
+            campaign.Settings.Growing = DrawStep("Later on", Growth, settings.Growing ? 1 : 0, true) == 1;
+            GUILayout.Space(4f);
+            GUILayout.Label("Harder levels give better and quieter enemies, weaker hull and slower reloading. "
+                + "Your choice only counts for this campaign, not for the rest of the game.");
+            if (GUILayout.Button("Begin campaign", GUILayout.Height(36f)))
+            {
+                campaign.Begin();
+            }
+        }
+
+        private void DrawMySub(Campaign campaign)
+        {
+            if (DrawChoice("Your sub", Duels.SubAt(campaign.Sub).Name, true))
+            {
+                Choose("Choose your sub", Duels.Subs.ConvertAll(sub => sub.Name), picked => campaign.Sub = picked);
+            }
+        }
+
+        private void DrawCampaignLeave()
+        {
+            GUILayout.Space(8f);
+            if (GUILayout.Button("To the multiplayer page", GUILayout.Height(28f)))
+            {
+                campaignPage = false;
+            }
+        }
+
+        private static string[] Numbers(int last, string one, string many)
+        {
+            string[] numbers = new string[last];
+            for (int i = 0; i < last; i++)
+            {
+                numbers[i] = i + 1 + (i == 0 ? one : many);
+            }
+            return numbers;
         }
 
         private void DrawHosting()
@@ -198,11 +319,6 @@ namespace CWMultiplayer.Probe
             LobbyState theirs = match.Friend.PeerLobby;
             string friend = match.Friend.Peer.Name;
             bool known = Duels.IsKnown(mine.Duel);
-            if (list != null)
-            {
-                DrawList();
-                return;
-            }
             GUILayout.Box("You" + (match.Hosting ? " (host)" : "") + ": " + Status(known, mine));
             GUILayout.Box(friend + (match.Hosting ? "" : " (host)") + ": "
                 + (match.Friend.PeerMission != 0 ? "in a mission" : Status(known, theirs)));

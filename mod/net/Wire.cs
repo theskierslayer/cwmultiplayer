@@ -44,6 +44,7 @@ namespace CWMultiplayer.Net
     public struct SubState
     {
         public const int Size = 4 + 7 * 4 + 2;
+        public const int MaxTelegraph = 6; // The game looks the speed up in a list of seven.
 
         public uint TimeMs;
         public float X, Y, Z, Pitch, Heading, Roll, Speed;
@@ -83,7 +84,7 @@ namespace CWMultiplayer.Net
             s.Roll = Wire.Number(body, 24, -360f, 360f);
             s.Speed = Wire.Number(body, 28, -3f, 7f);
             s.Telegraph = (sbyte)body[32];
-            if (s.Telegraph < -1 || s.Telegraph > 10 || body[33] > 3)
+            if (s.Telegraph < 0 || s.Telegraph > MaxTelegraph || body[33] > 3)
             {
                 throw new ProtocolException("position message has a value out of range");
             }

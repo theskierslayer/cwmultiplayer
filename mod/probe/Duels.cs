@@ -24,6 +24,8 @@ namespace CWMultiplayer.Probe
         {
             public string Prefab;
             public string Name;
+            public string Navy;
+            public float Noise; // How loud the game makes it. Newer subs are quieter.
         }
 
         private static readonly string[] PlaceKeys =
@@ -92,7 +94,7 @@ namespace CWMultiplayer.Probe
         }
 
         /// <summary>Takes the same steps as the game's mission editor does when its player presses start.</summary>
-        internal static void Start(DuelSettings duel, int mySub, int friendSub)
+        internal static void Start(DuelSettings duel, string mySub, params string[] enemies)
         {
             UIFunctions ui = UIFunctions.globaluifunctions;
             MissionManager manager = ui.missionmanager;
@@ -103,7 +105,7 @@ namespace CWMultiplayer.Probe
             // Whales, merchants and fishing boats would be different ones in each game.
             level.noOtherVessels = true;
             ui.textparser.PopulateLevelLoadData(string.Empty,
-                Compose(duel, SubAt(mySub).Prefab, SubAt(friendSub).Prefab));
+                Compose(duel, mySub, enemies));
             level.combatLocation = string.Empty;
             Loading = duel.Map;
             oceanSeed = duel.Seed;
@@ -140,7 +142,7 @@ namespace CWMultiplayer.Probe
             get { return UIFunctions.globaluifunctions.playerfunctions.sensormanager; }
         }
 
-        private static string[] Compose(DuelSettings duel, string mine, string friends)
+        private static string[] Compose(DuelSettings duel, string mine, string[] enemies)
         {
             List<string> lines = new List<string>(Find(duel).Lines);
             lines.AddRange(new[]
@@ -152,16 +154,22 @@ namespace CWMultiplayer.Probe
                 "DuctStrength=" + Layers[Layers.Length / 2],
                 "LayerStrength=" + Layers[duel.Layer],
                 "ForcePackIce=FALSE", // Only DotMod knows it, and it remembers it from the mission before.
-                "NumberOfEnemyUnits=1-1",
-                "CombatBehaviour=OFFENSIVE",
-                "EnemyUnitMissionCritical=TRUE",
-                "EnemyShipClasses=" + friends,
+                // One group for each enemy, so that the game makes exactly these.
+                "NumberOfEnemyUnits=" + ForEach(enemies, "1-1"),
+                "CombatBehaviour=" + ForEach(enemies, "OFFENSIVE"),
+                "EnemyUnitMissionCritical=" + ForEach(enemies, "TRUE"),
+                "EnemyShipClasses=" + string.Join(",", enemies),
                 "FormationCruiseSpeed=5",
                 "NumberOfHelicopters=0",
                 "NumberOfAircraft=0",
                 "PlayerVessels=" + mine,
             });
             return lines.ToArray();
+        }
+
+        private static string ForEach(string[] enemies, string value)
+        {
+            return string.Join(",", Array.ConvertAll(enemies, enemy => value));
         }
 
         private static void Load()
@@ -252,7 +260,13 @@ namespace CWMultiplayer.Probe
                 if (ship != null && ship.shipType == "SUBMARINE" && subs.Count < byte.MaxValue
                     && mine.Contains(ship.shipPrefabName) && opponents.Contains(ship.shipPrefabName))
                 {
-                    subs.Add(new Sub { Prefab = ship.shipPrefabName, Name = NameOf(ship) });
+                    subs.Add(new Sub
+                    {
+                        Prefab = ship.shipPrefabName,
+                        Name = NameOf(ship),
+                        Navy = ship.shipPrefabName.Split('_')[0].ToUpper(),
+                        Noise = ship.selfnoise,
+                    });
                 }
             }
             subs.Sort((a, b) => string.CompareOrdinal(a.Prefab, b.Prefab)); // Keeps each navy together.
