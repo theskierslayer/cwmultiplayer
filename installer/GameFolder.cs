@@ -181,11 +181,29 @@ namespace CWMultiplayer.Setup
 
         public void DeleteFolderIfEmpty(string name)
         {
-            string path = At(name);
+            string path = At(name.TrimEnd('/'));
             if (Directory.Exists(path) && Directory.GetFileSystemEntries(path).Length == 0)
             {
                 Directory.Delete(path);
             }
+        }
+
+        /// <summary>Moves a folder to a new name, which must not exist yet.</summary>
+        public void MoveFolder(string from, string to)
+        {
+            RefuseLinksIn(from);
+            string target = At(to.TrimEnd('/'));
+            RefuseLinks(target);
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            Directory.Move(At(from.TrimEnd('/')), target);
+        }
+
+        /// <summary>Stops if this folder, or anything in it, is a link to another place.</summary>
+        public void RefuseLinksIn(string name)
+        {
+            string path = At(name.TrimEnd('/'));
+            RefuseLinks(path);
+            RefuseLinksInside(new DirectoryInfo(path));
         }
 
         private void RefuseLinks(string path)
