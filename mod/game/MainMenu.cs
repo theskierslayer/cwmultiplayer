@@ -370,7 +370,7 @@ namespace CWMultiplayer.Game
                 }
             }
             GUI.enabled = true;
-            GUILayout.Label("Missiles are not shared yet, so do not use them.");
+            GUILayout.Label("A missile that drops a torpedo can hit any sub. Other missiles only hit one at the surface.");
             DrawLeave("Leave session");
         }
 

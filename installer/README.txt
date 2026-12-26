@@ -14,7 +14,8 @@ PLAY WITH A FRIEND
 2. In the lobby the host chooses a duel against each other or a campaign on one side, and sets it up. Each player
    picks a sub. The guest presses "Ready" and the host starts.
 3. When a battle is decided, the game shows the result and goes back to the lobby.
-Missiles are not shared yet, so do not use them.
+Torpedoes, missiles, decoys and noisemakers work between both players. A missile that drops a torpedo can hit any
+sub. Other missiles only hit a sub at the surface, as in the game itself.
 
 PLAY ALONE
 "Custom campaign" on the Multiplayer page: choose who to fight, how many battles and enemies, and Easy, Normal,

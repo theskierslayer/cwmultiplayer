@@ -1,7 +1,7 @@
 # cwmultiplayer
 
 Multiplayer for Cold Waters. Early stage: two games can connect and fight each other, or play a campaign on one side
-against enemies of a chosen difficulty. The campaign can also be played alone. Missiles are not shared yet.
+against enemies of a chosen difficulty. The campaign can also be played alone.
 
 - [Feasibility and plan](docs/plan.md)
 - `mod/game`: the mod itself: menu page, Steam, shared battles and the campaign

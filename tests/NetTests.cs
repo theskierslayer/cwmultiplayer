@@ -27,7 +27,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
@@ -145,7 +145,7 @@ internal static class NetTests
     {
         HostedSession host = Host();
         SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now,
-            () => -1, () => -1);
+            () => Carries(-1, -1));
         Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
         host.Guest.SendMission(6);
         host.Guest.SendState(Somewhere());
@@ -174,10 +174,61 @@ internal static class NetTests
         host.Stop();
     }
 
+    private static Arsenal Carries(int torpedo, int noisemaker, int missile = -1, int dropped = -1)
+    {
+        return new Arsenal { Torpedo = torpedo, Noisemaker = noisemaker, Missile = missile, Dropped = dropped };
+    }
+
+    /// <summary>One that drops a torpedo near us, and then one that dives at our sub at the surface.</summary>
+    private static void SimulatedMissiles()
+    {
+        foreach (int dropped in new[] { 9, -1 })
+        {
+            HostedSession host = Host();
+            SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now,
+                () => Carries(-1, -1, 4, dropped));
+            Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
+            SubState me = Somewhere();
+            me.Y = dropped < 0 ? 999.95f : 995f;
+            host.Guest.SendMission(6);
+            double highest = 0, fastest = 0, last = 0, nearest = 1000;
+            bool torpedo = false;
+            for (int i = 0; i < 1400 && !torpedo; i++)
+            {
+                now += 0.1;
+                host.Guest.SendState(me);
+                friend.Update();
+                host.Update();
+                foreach (WeaponState weapon in host.Guest.PeerWeapons)
+                {
+                    double distance = Math.Sqrt(Math.Pow(weapon.X - me.X, 2) + Math.Pow(weapon.Z - me.Z, 2));
+                    if (weapon.Type == 9)
+                    {
+                        torpedo = true;
+                        Check(distance < 8 && weapon.Y < 1000 && weapon.Y > 999.9, "drops it near us, at " + distance);
+                        continue;
+                    }
+                    Check(weapon.Type == 4, "missile type");
+                    Check((weapon.Flags & WeaponFlags.Searching) == 0 || dropped < 0, "only the other kind searches");
+                    highest = Math.Max(highest, weapon.Y);
+                    fastest = Math.Max(fastest, weapon.Speed);
+                    nearest = Math.Min(nearest, Math.Sqrt(distance * distance + Math.Pow(weapon.Y - 1000, 2)));
+                    last = now;
+                }
+            }
+            Check(highest > 1001 && highest < 1004 && fastest > 2, "it flies, height " + highest + " speed " + fastest);
+            Check(torpedo == (dropped >= 0), "torpedo");
+            Check(torpedo || nearest < 0.7, "it reaches us, was " + nearest);
+            Check(torpedo || now - last > 5 && host.Guest.PeerWeapons.Length == 0, "it is gone afterwards");
+            friend.Stop();
+            host.Stop();
+        }
+    }
+
     private static void SimulatedFriendFights()
     {
         HostedSession host = Host();
-        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => 7, () => 2);
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => Carries(7, 2));
         Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
         SubState me = Somewhere();
         WeaponState shot = new WeaponState { Id = 1, Type = 5, Flags = WeaponFlags.Searching, Speed = 0.4f };
@@ -298,7 +349,7 @@ internal static class NetTests
 
         // The simulated friend gets ready by itself, and not while a mission runs.
         host = Host();
-        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => -1, () => -1);
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => Carries(-1, -1));
         a = new Lobby(true);
         a.SetUp(duel);
         friend.Sub = 6;
@@ -360,6 +411,13 @@ internal static class NetTests
         flag[28] = 16;
         Refused(() => WeaponState.Unpack(flag));
         Refused(() => WeaponState.Unpack(WeaponState.Pack(new[] { new WeaponState { Y = 999f }, new WeaponState { Y = 999f } })));
+        WeaponState high = new WeaponState { Y = WeaponState.Highest, Speed = WeaponState.Fastest };
+        WeaponState.Unpack(WeaponState.Pack(new[] { high }));
+        high.Y = 2001f;
+        Refused(() => WeaponState.Unpack(WeaponState.Pack(new[] { high })));
+        high.Y = 1000f;
+        high.Speed = 41f;
+        Refused(() => WeaponState.Unpack(WeaponState.Pack(new[] { high })));
         Refused(() => WeaponState.Unpack(new byte[WeaponState.Size + 1]));
         Refused(() => WeaponState.Unpack(new byte[WeaponState.Size * (WeaponState.MaxPerMessage + 1)]));
         Refused(() => CombatEvent.Unpack(Kind.WeaponGone, new byte[] { 1, 0, 2 }));
@@ -727,7 +785,7 @@ internal static class NetTests
     private static void SimulatedFriendHelps()
     {
         HostedSession host = Host();
-        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => 7, () => 8);
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => Carries(7, 8));
         Lobby lobby = new Lobby(true);
         BattleSettings battle = new BattleSettings { Map = 3, Battle = 1, Battles = 1, Enemies = new byte[] { 5 } };
         lobby.SetUp(battle);

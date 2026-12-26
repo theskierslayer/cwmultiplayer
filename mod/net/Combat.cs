@@ -15,11 +15,14 @@ namespace CWMultiplayer.Net
         All = 15,
     }
 
-    /// <summary>One torpedo or decoy in the water. Its owner's game steers it.</summary>
+    /// <summary>One torpedo, decoy or missile. Its owner's game steers it.</summary>
     public struct WeaponState
     {
         public const int Size = 2 + 2 + 6 * 4 + 1;
         public const int MaxPerMessage = 16;
+        public const float Lowest = 900f;
+        public const float Highest = 2000f; // The sea surface is at 1000. Some missiles climb to about 1330.
+        public const float Fastest = 40f;   // The fastest missile in DotMod does about 33.
 
         public ushort Id;
         public ushort Type; // The game's own weapon number. Both games have the same list.
@@ -63,11 +66,11 @@ namespace CWMultiplayer.Net
                 weapon.Id = BitConverter.ToUInt16(body, at);
                 weapon.Type = BitConverter.ToUInt16(body, at + 2);
                 weapon.X = Wire.Number(body, at + 4, -5000f, 5000f);
-                weapon.Y = Wire.Number(body, at + 8, 900f, 1001f);
+                weapon.Y = Wire.Number(body, at + 8, Lowest, Highest);
                 weapon.Z = Wire.Number(body, at + 12, -5000f, 5000f);
                 weapon.Pitch = Wire.Number(body, at + 16, -360f, 360f);
                 weapon.Heading = Wire.Number(body, at + 20, -360f, 360f);
-                weapon.Speed = Wire.Number(body, at + 24, 0f, 5f);
+                weapon.Speed = Wire.Number(body, at + 24, 0f, Fastest);
                 weapon.Flags = (WeaponFlags)body[at + 28];
                 if (weapon.Flags > WeaponFlags.All)
                 {

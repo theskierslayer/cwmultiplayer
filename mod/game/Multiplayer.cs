@@ -181,8 +181,7 @@ namespace CWMultiplayer.Game
             if (hosted != null && hosted.Port != 0 && simulated == null && TryIdentify(out me))
             {
                 simulated = new SimulatedFriend(hosted.Port, secret, me, Clock,
-                    () => SharedWeapons.TorpedoFor(RemoteSub.Body),
-                    () => RemoteSub.Body == null ? -1 : RemoteSub.Body.databaseshipdata.noiseMakerID);
+                    () => SharedWeapons.ArsenalOf(RemoteSub.Body));
                 simulated.Sub = Duels.DefaultSub(false);
             }
         }
@@ -648,10 +647,11 @@ namespace CWMultiplayer.Game
             {
                 case Kind.WeaponGone:
                     bool byEnemy;
-                    if (SharedWeapons.EndOwn(e.WeaponId, out byEnemy) && e.Hit)
+                    string what;
+                    if (SharedWeapons.EndOwn(e.WeaponId, e.Hit, out byEnemy, out what) && e.Hit)
                     {
-                        report(byEnemy ? "A torpedo hit " + friend.Peer.Name + "."
-                            : "Your torpedo hit " + (withFriend ? "an enemy." : friend.Peer.Name + "."));
+                        report(byEnemy ? "A " + what + " hit " + friend.Peer.Name + "."
+                            : "Your " + what + " hit " + (withFriend ? "an enemy." : friend.Peer.Name + "."));
                     }
                     break;
                 case Kind.Countermeasure:
