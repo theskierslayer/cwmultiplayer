@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.14.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.15.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -95,6 +95,7 @@ real connections on this PC and a clock they set themselves. The network tests c
 - the router code, against a pretend router
 
 The installer tests use a made-up game folder and a small made-up DotMod. They cover installing, updating, removing, a BepInEx that was there before, changed downloads,
+submarines from a made-up plain-game mod,
 paths outside the game folder and links. The window, the real download and Windows itself are not tested.
 
 The tests compile `mod/net` with desktop Mono, which has more functions than the game's. Only a build of the mod shows that the code also fits the game.
@@ -326,11 +327,25 @@ Each of these has already gone wrong once, or is easy to get wrong.
 | `GameFolder.cs` | Finds the game in the Steam libraries. Every file that is written or deleted goes through it. It refuses paths outside the game folder, and links. |
 | `ModFiles.cs` | Installs and removes the mod and BepInEx, changes the BepInEx settings, and cleans up after versions before 0.12.0 |
 | `DotMod.cs` | Downloads, checks, installs and removes DotMod |
+| `SubPack.cs` | Takes the new submarines out of a plain-game mod in `override` and rewrites them for DotMod |
 | `README.txt` | Becomes `CWMultiplayer-README.txt` in the game folder |
 | `build.sh` | Builds the mod and the installer |
 
 It writes a small marker file when it installs BepInEx itself. Without the marker, BepInEx belongs to the player and is neither changed nor removed. The settings it writes start
 BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without them, BepInEx does not start in this old Unity.
+
+### Submarines from a plain-game mod
+
+`SubPack` runs on every install while DotMod is there, after DotMod and before the mod. It acts when `override` holds a mod for the plain game, which it recognizes by
+`RangeInYards` in `weapons.txt` and by `vessels/_vessel_list.txt`.
+
+- **Everything is worked out first.** Only when all new files are ready does it move the mod to `CWMultiplayer-Backup/override` (`override-2` and so on if that is taken) and
+  write the new files to `override`. `CWMultiplayer-files.txt` there lists them, so that they can be deleted again.
+- **Later runs** convert again from the last backup, so a new version of the installer can improve the result.
+- **Only new submarines** are taken: a vessel that the plain game has too is skipped. One that needs a missing weapon, sensor or noisemaker is left out with a reason.
+- **What changes:** weapons and sensors get a file each and DotMod's names for the fields, every tube gets its own size, and the submarines are added to
+  `editor.txt` and to the vessel list of the first editor map.
+- **The result must be the same on both PCs**, because the games compare their data files. So it depends only on the two mods, never on the PC.
 
 ### Build it
 
@@ -361,7 +376,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 ## Not finished
 
 - **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, suggestions, map markers, and missiles.
-- **The installer** has updated an older version on Windows. Installing DotMod and removing have only run in the tests, with Mono on Linux.
+- **The installer** has updated an older version on Windows. Installing DotMod and removing have only run in the tests, with Mono on Linux. No submarine from another mod has been
+  sailed in the real game yet.
 - **Many weapons at once.** Each game shares at most 16 weapons at a time. A further one waits until another has ended.
 
 The order of work is in the [plan](plan.md#steps).

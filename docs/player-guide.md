@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.14.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.15.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -262,6 +262,25 @@ The mod works with and without DotMod. The installer offers DotMod 0.4c, the ver
 
 DotMod has a newer menu, `UseNewGUI`, which is off by default. Leave it off, because the Multiplayer entry is only added to the classic menu.
 
+### Submarines from another mod
+
+Some mods for the plain game go into the folder `ColdWaters_Data\StreamingAssets\override`. DotMod reads that folder too, but stops with an error, because it
+writes weapons and submarines in another way. The installer can bring such a mod's new submarines into DotMod:
+
+1. Install DotMod with the installer.
+2. Put the other mod's `override` folder in place, as that mod's own instructions say.
+3. Run the installer and press **Install or update**.
+
+The new submarines come with their weapons and sensors. You can pick them in the lobby, and on the first map of DotMod's mission editor.
+
+- The rest of that mod stays out, because it clashes with DotMod: campaigns, missions, screens, music, surface ships, and changes to things that DotMod has too.
+- A submarine that needs something that is missing is left out. The installer says which one and why.
+- Your friend needs the same two mods, and has to run the installer as well.
+- The whole mod is kept in `CWMultiplayer-Backup`. Do not delete that folder. Each later run of the installer makes the submarines again from it.
+- Removing DotMod with the installer puts the other mod back in `override`. Removing only the multiplayer mod leaves the submarines in DotMod.
+
+This is new in 0.15.0 and has not been tried in the real game yet.
+
 ## Update, turn off or remove
 
 - **Update:** close the game, open the new installer and press **Install or update**. Your campaign is kept, also from the test versions that came as a zip. Your friend
@@ -286,6 +305,8 @@ version, install the dev version with the same number over it, and make the prob
 | Windows did not allow it ... | Answer **Yes** when the installer offers to open again as administrator. |
 | Another mod loader is installed ... | Another mod put its own `winhttp.dll` in the game folder. Remove that mod first. |
 | Your game code is not the plain version 1.15g ... | In Steam, choose **Properties > Installed Files > Verify integrity**, then try again. |
+| The mod in the override folder does not work with DotMod, and has no submarines that can be used. ... | Move `ColdWaters_Data\StreamingAssets\override` somewhere else and try again. |
+| Left out ...: ... | Only that submarine is missing. The rest was added. See [Submarines from another mod](#submarines-from-another-mod). |
 | The DotMod download failed ... | Check your connection and try again. |
 | ... is a link to another place. ... | A folder in the game folder points somewhere else. Remove that link yourself. |
 
@@ -293,6 +314,7 @@ version, install the dev version with the same number over it, and make the prob
 
 | Problem | What to try |
 |---|---|
+| DotMod stops with an error after you added another mod | That mod is probably made for the plain game. Run the installer again, see [Submarines from another mod](#submarines-from-another-mod). |
 | The game does not open | End any old Cold Waters in Task Manager and try again. If it still does not open, [turn the mod off](#update-turn-off-or-remove). If it opens then, the mod is the cause, and the log should show why. |
 | No Multiplayer entry in the menu | Check that `winhttp.dll` is next to `ColdWaters.exe`. With DotMod, check that `UseNewGUI` is off. Then look in the log: it should say `MOD READY` and `menu: Multiplayer entry added`. |
 | The log says `MOD LOADED WITH ... FAILED HOOKS` | Your game version is not one the mod knows, or another mod changes the same things. |
@@ -318,7 +340,7 @@ version, install the dev version with the same number over it, and make the prob
 | The host did not answer. | Something answered but did not finish connecting. Try again, or use a Steam invite. |
 | The host has a different version of this mod. | Install the same version on both PCs. |
 | Your game version or DotMod differs from the host's. | Both need game version 1.15g, and the same DotMod or none. |
-| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Verify the game files in Steam and remove other mods on both PCs, then run the installer again with the same DotMod choice. |
+| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Verify the game files in Steam and remove other mods on both PCs, then run the installer again with the same DotMod choice. If one of you uses [submarines from another mod](#submarines-from-another-mod), both must. |
 | The session already has two players. | Only two can play. |
 | Lost the connection to ... | Nothing arrived for 90 seconds. Host again and rejoin. |
 
@@ -342,7 +364,7 @@ The mod does not write the join code or Steam IDs to it.
 
 - Two players only.
 - Surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, suggestions in the lobby, map markers, missiles between players, a second real player, joining by code from another PC, and opening a router port. The
+- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, submarines from another mod, suggestions in the lobby, map markers, missiles between players, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.
