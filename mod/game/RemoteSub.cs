@@ -1,3 +1,4 @@
+using System;
 using CWMultiplayer.Net;
 using UnityEngine;
 
@@ -59,6 +60,40 @@ namespace CWMultiplayer.Game
             away = false;
             count = 0;
             puppet.Place(Player.transform.position + Player.transform.right * StartDistance, Player.transform.rotation);
+        }
+
+        /// <summary>
+        /// In a campaign, shows the friend's sub on the map in the player's colour and as a friend. The game itself
+        /// reports it like any other contact, and makes it the target if it is the first one.
+        /// </summary>
+        /// <returns>Whether the player has chosen it as the target.</returns>
+        internal static bool MarkComrade()
+        {
+            int place = Vessel == null || Vessel.whichNavy != Comrade
+                ? -1 : Array.IndexOf(GameDataManager.enemyvesselsonlevel, Vessel);
+            PlayerFunctions functions = UIFunctions.globaluifunctions.playerfunctions;
+            SensorManager sensors = functions.sensormanager;
+            TacticalMap map = sensors.tacticalmap;
+            if (place < 0 || map.mapContact == null || place >= map.mapContact.Length || map.mapContact[place] == null)
+            {
+                return false;
+            }
+            MapContact contact = map.mapContact[place];
+            Color colour = map.navyColors[0];
+            colour.a = contact.shipDisplayIcon.color.a; // The game fades a contact that it has lost.
+            contact.shipDisplayIcon.color = contact.contactText.color = colour;
+            bool chosen = functions.currentTargetIndex == place;
+            string name = sensors.initialDetectedByPlayerName[place];
+            if (!string.IsNullOrEmpty(name))
+            {
+                // Small letters, because the game replaces some capitals when it reads a name out.
+                contact.contactText.text = name + " friend";
+                if (chosen)
+                {
+                    functions.contactDataName.text = "YOUR FRIEND";
+                }
+            }
+            return chosen;
         }
 
         /// <summary>For the guest of a campaign battle: starts next to the host, wherever that is by now.</summary>

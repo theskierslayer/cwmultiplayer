@@ -50,6 +50,7 @@ namespace CWMultiplayer.Game
         private bool leads;             // This player is the host, or alone, and keeps the campaign.
         private bool joinedHost;
         private bool friendGone;
+        private bool aimsAtFriend;
         private bool won;
         private bool lost;
         private int lastTogether;       // The last campaign battle that was started with a friend.
@@ -316,6 +317,12 @@ namespace CWMultiplayer.Game
             if (InCampaign && mission != 0)
             {
                 Judge();
+                bool wasAimed = aimsAtFriend;
+                aimsAtFriend = withFriend && Friend != null && RemoteSub.MarkComrade();
+                if (aimsAtFriend && !wasAimed)
+                {
+                    Log.Info("the player's target is the friend");
+                }
             }
             if (ending.Update())
             {
@@ -339,6 +346,7 @@ namespace CWMultiplayer.Game
 
         private void LeaveMission()
         {
+            aimsAtFriend = false;
             mission = 0;
             fought = false;
             Difficulty.GiveBack();
@@ -352,7 +360,12 @@ namespace CWMultiplayer.Game
         {
             if (InCampaign && mission != 0 && EnemySubs.Any && RemoteSub.Player != null && !ending.Active)
             {
-                GUI.Box(new Rect(10f, 40f, 420f, 26f), Situation());
+                GUI.Box(new Rect(10f, 40f, 460f, 26f), Situation());
+                if (aimsAtFriend)
+                {
+                    GUI.Box(new Rect(10f, 70f, 460f, 42f), "Your target is " + Friend.Peer.Name + ", who is on your side.\n"
+                        + "Your weapons cannot hit them. Find an enemy.");
+                }
             }
             ending.Draw();
         }
