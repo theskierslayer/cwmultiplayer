@@ -75,7 +75,8 @@ namespace CWMultiplayer.Net
                 letters++;
             }
             int port = data[4] << 8 | data[5];
-            if (letters != Letters || port == 0 || data[Bytes - 1] != Check(Wire.Slice(data, 0, Bytes - 1)))
+            bool onePc = data[0] != 0 && data[0] < 224; // Not a group of PCs, or all of them.
+            if (letters != Letters || port == 0 || !onePc || data[Bytes - 1] != Check(Wire.Slice(data, 0, Bytes - 1)))
             {
                 return false;
             }

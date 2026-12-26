@@ -29,8 +29,6 @@ namespace CWMultiplayer.Net
         private const int LeaseSeconds = 4 * 60 * 60; // Closes by itself if the game crashes.
         private const int OnlyPermanentLeases = 725;
 
-        private static readonly Regex Service = new Regex(
-            "<service>.*?</service>", RegexOptions.Singleline | RegexOptions.IgnoreCase);
         private static readonly Regex ServiceType = new Regex(
             @"<serviceType>\s*(urn:schemas-upnp-org:service:WAN(?:IP|PPP)Connection:[12])\s*</serviceType>",
             RegexOptions.IgnoreCase);
@@ -238,10 +236,10 @@ namespace CWMultiplayer.Net
         {
             int status;
             string text = Ask("GET", description, string.Empty, string.Empty, out status);
-            foreach (Match entry in Service.Matches(text))
+            foreach (string entry in Services(text))
             {
-                Match type = ServiceType.Match(entry.Value);
-                Match path = ControlUrl.Match(entry.Value);
+                Match type = ServiceType.Match(entry);
+                Match path = ControlUrl.Match(entry);
                 Uri uri;
                 if (type.Success && path.Success && Uri.TryCreate(description, path.Groups[1].Value, out uri)
                     && uri.Scheme == "http" && uri.Host == description.Host)
@@ -252,6 +250,26 @@ namespace CWMultiplayer.Net
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// The parts between service tags. Goes through the text once: a pattern that looks for the closing tag
+        /// from every opening tag takes minutes on an answer that is made to be slow.
+        /// </summary>
+        private static IEnumerable<string> Services(string text)
+        {
+            const string open = "<service>", close = "</service>";
+            int start = text.IndexOf(open, StringComparison.OrdinalIgnoreCase);
+            while (start >= 0)
+            {
+                int end = text.IndexOf(close, start, StringComparison.OrdinalIgnoreCase);
+                if (end < 0)
+                {
+                    yield break;
+                }
+                yield return text.Substring(start, end - start);
+                start = text.IndexOf(open, end, StringComparison.OrdinalIgnoreCase);
+            }
         }
 
         private int Add(int lease)

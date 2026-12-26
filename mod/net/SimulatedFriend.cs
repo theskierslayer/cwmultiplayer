@@ -7,7 +7,8 @@ namespace CWMultiplayer.Net
     /// <summary>
     /// A pretend second player for testing alone. It joins the hosted session over a real connection and
     /// the full handshake, and only knows what a real friend's game would be told. It sails a circle,
-    /// fires a torpedo now and then, drops noisemakers and can be sunk.
+    /// fires a torpedo now and then, drops noisemakers and can be sunk. In a campaign it is on the player's
+    /// side instead: it stays close and fires at the enemies. It never commands any of them.
     /// </summary>
     public sealed class SimulatedFriend
     {
@@ -29,6 +30,10 @@ namespace CWMultiplayer.Net
         private const float NoisemakerDistance = 10f;
         private const double NoisemakerSeconds = 30;
 
+        private const float TeamDistance = 10f;      // about 750 yards
+        private const float TeamShotDistance = 90f;  // about 6800 yards
+        private const float TeamTurn = 1.5f;         // degrees per second
+
         private const double ReadySeconds = 2;
 
         private readonly Session session;
@@ -40,7 +45,7 @@ namespace CWMultiplayer.Net
         private readonly List<ushort> resolved = new List<ushort>(); // Weapons that already hit it.
         private int mission;
         private int stateCount;
-        private DuelSettings offered;
+        private BattleSettings offered;
         private double offeredAt;
         private double lastStep;
         private double patrol;
@@ -53,6 +58,9 @@ namespace CWMultiplayer.Net
         private bool torpedoRuns;
         private double torpedoAge;
         private double fooledUntil;
+        private int prey; // In a campaign: the enemy its torpedo is after.
+
+        private bool OnYourSide { get { return !lobby.Mine.Battle.IsDuel; } }
 
         /// <summary>The sub it takes into the duel. It has no wish of its own.</summary>
         public int Sub { get { return lobby.Mine.Sub; } set { lobby.PickSub(value); } }
@@ -133,9 +141,9 @@ namespace CWMultiplayer.Net
         private void WaitInLobby(double now)
         {
             lobby.Update(session, session.PeerMission == 0);
-            if (!lobby.Mine.Duel.Same(offered))
+            if (!lobby.Mine.Battle.Same(offered))
             {
-                offered = lobby.Mine.Duel;
+                offered = lobby.Mine.Battle;
                 offeredAt = now;
             }
             lobby.SetReady(now - offeredAt >= ReadySeconds);
@@ -147,8 +155,9 @@ namespace CWMultiplayer.Net
             // Off the host's starboard side, on the same course, at the host's depth, where there is water.
             double side = (other.Heading + 90) * Math.PI / 180;
             sub = other;
-            sub.X = Limit(other.X + StartDistance * (float)Math.Sin(side));
-            sub.Z = Limit(other.Z + StartDistance * (float)Math.Cos(side));
+            float distance = OnYourSide ? TeamDistance : StartDistance;
+            sub.X = Limit(other.X + distance * (float)Math.Sin(side));
+            sub.Z = Limit(other.Z + distance * (float)Math.Cos(side));
             sub.Y = Math.Min(other.Y, 999.3f);
             sub.Pitch = sub.Roll = 0;
             sub.Speed = 1;
@@ -163,11 +172,36 @@ namespace CWMultiplayer.Net
 
         private void Sail(float seconds)
         {
+            if (OnYourSide)
+            {
+                Escort(seconds);
+                return;
+            }
             // A slow circle that alternates 8 and 16 knots every minute, so sonar has something to hear.
             bool fast = (int)(patrol / 60) % 2 == 1;
             sub.Speed += Math.Max(-0.05f * seconds, Math.Min(0.05f * seconds, (fast ? 1.6f : 0.8f) - sub.Speed));
             sub.Telegraph = (sbyte)(fast ? 4 : 2);
             sub.Heading = (sub.Heading + 0.5f * seconds) % 360;
+            Advance(seconds);
+        }
+
+        /// <summary>Keeps close to the player, at the same depth.</summary>
+        private void Escort(float seconds)
+        {
+            SubState leader = session.PeerState;
+            bool behind = Distance(sub.X, 0, sub.Z, leader.X, 0, leader.Z) > TeamDistance;
+            float wanted = behind ? Math.Min(2.5f, Math.Max(1f, leader.Speed + 0.5f)) : Math.Max(0.3f, leader.Speed - 0.2f);
+            sub.Speed += Math.Max(-0.05f * seconds, Math.Min(0.05f * seconds, wanted - sub.Speed));
+            sub.Telegraph = 3;
+            sub.Heading = Turn(sub.Heading, behind ? Bearing(sub.X, sub.Z, leader.X, leader.Z) : leader.Heading,
+                TeamTurn * seconds);
+            float climb = TorpedoClimb * seconds;
+            sub.Y += Math.Max(-climb, Math.Min(climb, Math.Min(leader.Y, 999.3f) - sub.Y));
+            Advance(seconds);
+        }
+
+        private void Advance(float seconds)
+        {
             double course = sub.Heading * Math.PI / 180;
             sub.X = Limit(sub.X + sub.Speed * UnitsPerSecond * seconds * (float)Math.Sin(course));
             sub.Z = Limit(sub.Z + sub.Speed * UnitsPerSecond * seconds * (float)Math.Cos(course));
@@ -179,7 +213,8 @@ namespace CWMultiplayer.Net
             foreach (WeaponState weapon in session.PeerWeapons)
             {
                 float distance = Distance(weapon.X, weapon.Y, weapon.Z, sub.X, sub.Y, sub.Z);
-                if ((weapon.Flags & WeaponFlags.Searching) == 0 || resolved.Contains(weapon.Id))
+                if ((weapon.Flags & WeaponFlags.Searching) == 0
+                    || OnYourSide && (weapon.Flags & WeaponFlags.Hostile) == 0 || resolved.Contains(weapon.Id))
                 {
                     continue;
                 }
@@ -203,7 +238,7 @@ namespace CWMultiplayer.Net
                     });
                 }
             }
-            if (patrol >= nextShot && !torpedoRuns && torpedoType() >= 0)
+            if (patrol >= nextShot && !torpedoRuns && torpedoType() >= 0 && (!OnYourSide || FindPrey()))
             {
                 nextShot = patrol + NextShotSeconds;
                 torpedoRuns = true;
@@ -217,6 +252,23 @@ namespace CWMultiplayer.Net
                 torpedo.Pitch = 0;
                 torpedo.Speed = TorpedoSpeed;
             }
+        }
+
+        private bool FindPrey()
+        {
+            float nearest = TeamShotDistance;
+            bool found = false;
+            foreach (EnemyState enemy in session.PeerEnemies.Enemies)
+            {
+                float distance = Distance(sub.X, sub.Y, sub.Z, enemy.Sub.X, enemy.Sub.Y, enemy.Sub.Z);
+                if (!enemy.Sinking && distance < nearest)
+                {
+                    nearest = distance;
+                    prey = enemy.Index;
+                    found = true;
+                }
+            }
+            return found;
         }
 
         private void React()
@@ -249,18 +301,26 @@ namespace CWMultiplayer.Net
                 return;
             }
             SubState target = session.PeerState;
+            if (OnYourSide)
+            {
+                EnemyState enemy = Array.Find(session.PeerEnemies.Enemies, other => other.Index == prey);
+                if (enemy.Sinking || enemy.Sub.Y == 0) // Sunk, or not in the list.
+                {
+                    torpedoRuns = false;
+                    return;
+                }
+                target = enemy.Sub;
+            }
             float distance = Distance(torpedo.X, torpedo.Y, torpedo.Z, target.X, target.Y, target.Z);
             bool fooled = torpedoAge < fooledUntil;
             torpedo.Flags = distance < SearchDistance ? WeaponFlags.Searching : WeaponFlags.None;
             if (!fooled)
             {
-                double wanted = Math.Atan2(target.X - torpedo.X, target.Z - torpedo.Z) * 180 / Math.PI;
-                float turn = (float)(((wanted - torpedo.Heading) % 360 + 540) % 360 - 180);
-                float most = TorpedoTurn * seconds;
-                torpedo.Heading = (torpedo.Heading + Math.Max(-most, Math.Min(most, turn))) % 360;
+                torpedo.Heading = Turn(torpedo.Heading, Bearing(torpedo.X, torpedo.Z, target.X, target.Z),
+                    TorpedoTurn * seconds);
                 float climb = TorpedoClimb * seconds;
                 torpedo.Y += Math.Max(-climb, Math.Min(climb, target.Y - torpedo.Y));
-                torpedo.Flags |= distance < HomingDistance ? WeaponFlags.Homing : WeaponFlags.None;
+                torpedo.Flags |= distance < HomingDistance && !OnYourSide ? WeaponFlags.Homing : WeaponFlags.None;
             }
             double course = torpedo.Heading * Math.PI / 180;
             torpedo.X = Limit(torpedo.X + TorpedoSpeed * seconds * (float)Math.Sin(course));
@@ -271,6 +331,17 @@ namespace CWMultiplayer.Net
         {
             nextReport = patrol + 2;
             session.SendEvent(new CombatEvent { Kind = Kind.Damage, Damage = damage, Sinking = damage >= 1 });
+        }
+
+        private static double Bearing(float fromX, float fromZ, float toX, float toZ)
+        {
+            return Math.Atan2(toX - fromX, toZ - fromZ) * 180 / Math.PI;
+        }
+
+        private static float Turn(float heading, double wanted, float most)
+        {
+            float turn = (float)(((wanted - heading) % 360 + 540) % 360 - 180);
+            return (heading + Math.Max(-most, Math.Min(most, turn))) % 360;
         }
 
         private static float Distance(float x1, float y1, float z1, float x2, float y2, float z2)

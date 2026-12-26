@@ -14,7 +14,8 @@ namespace CWMultiplayer.Probe
         private const float DesignHeight = 720f;
 
         private static readonly string[] BattleCounts = Numbers(CampaignSettings.MaxBattles, " battle", " battles");
-        private static readonly string[] EnemyCounts = Numbers(CampaignSettings.MaxEnemies, " in battle 1", " in battle 1");
+        private static readonly string[] EnemyCounts = Numbers(BattleSettings.MaxEnemies, " in battle 1", " in battle 1");
+        private static readonly string[] Modes = { "Duel against each other", "Campaign on one side" };
         private static readonly string[] Growth = { "The same number", "One more each battle" };
 
         private readonly Multiplayer match;
@@ -58,8 +59,12 @@ namespace CWMultiplayer.Probe
             // Back from a mission, or just accepted an invite: go to the lobby without being asked.
             bool shown = builtFor.activeInHierarchy;
             bool inSession = match.Friend != null || match.Joining;
-            bool fromBattle = shown && match.Campaign.TakeComeBack();
-            campaignPage |= fromBattle;
+            bool fromBattle = shown && match.ComeBack;
+            if (fromBattle)
+            {
+                match.ComeBack = false;
+                campaignPage = true;
+            }
             if (shown && (fromBattle || inSession && (!wasShown || !wasInSession)))
             {
                 Open();
@@ -80,7 +85,7 @@ namespace CWMultiplayer.Probe
             float scale = Screen.height / DesignHeight;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
-            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 110f, 560f, 500f), "Multiplayer (test version)", GUI.skin.window);
+            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 80f, 560f, 570f), "Multiplayer (test version)", GUI.skin.window);
             GUILayout.Space(10f);
             bool alone = !match.Hosting && !match.Joining;
             campaignPage &= alone;
@@ -94,7 +99,8 @@ namespace CWMultiplayer.Probe
             }
             else if (campaignPage)
             {
-                DrawCampaign(match.Campaign);
+                DrawCampaign(match.Campaign, true);
+                DrawCampaignLeave();
             }
             else if (match.Friend != null)
             {
@@ -148,7 +154,7 @@ namespace CWMultiplayer.Probe
             }
         }
 
-        private void DrawCampaign(Campaign campaign)
+        private void DrawCampaign(Campaign campaign, bool alone)
         {
             CampaignSettings settings = campaign.Settings;
             if (!campaign.Started)
@@ -177,7 +183,7 @@ namespace CWMultiplayer.Probe
                     + Campaign.Count(settings.EnemiesIn(settings.Cleared)) + ". Sink them all to win it.");
                 DrawMySub(campaign);
                 GUILayout.Space(8f);
-                if (GUILayout.Button("Start battle " + (settings.Cleared + 1), GUILayout.Height(36f)))
+                if (alone && GUILayout.Button("Start battle " + (settings.Cleared + 1), GUILayout.Height(36f)))
                 {
                     match.StartBattle();
                 }
@@ -188,7 +194,6 @@ namespace CWMultiplayer.Probe
                     campaign.GiveUp();
                 }
             }
-            DrawCampaignLeave();
         }
 
         private void DrawCampaignMaker(Campaign campaign)
@@ -318,18 +323,31 @@ namespace CWMultiplayer.Probe
             LobbyState mine = lobby.Mine;
             LobbyState theirs = match.Friend.PeerLobby;
             string friend = match.Friend.Peer.Name;
-            bool known = Duels.IsKnown(mine.Duel);
+            bool known = Duels.IsKnown(mine.Battle);
             GUILayout.Box("You" + (match.Hosting ? " (host)" : "") + ": " + Status(known, mine));
             GUILayout.Box(friend + (match.Hosting ? "" : " (host)") + ": "
                 + (match.Friend.PeerMission != 0 ? "in a mission" : Status(known, theirs)));
             GUILayout.Space(4f);
-            if (known)
+            if (match.Hosting)
+            {
+                match.CampaignMode = DrawStep("Play", Modes, match.CampaignMode ? 1 : 0, true) == 1;
+            }
+            if (match.Hosting && match.CampaignMode)
+            {
+                DrawCampaign(match.Campaign, false);
+                DrawFriendsSub(theirs);
+            }
+            else if (known && !mine.Battle.IsDuel)
+            {
+                DrawSharedBattle(lobby, mine, theirs);
+            }
+            else if (known)
             {
                 DrawDuel(lobby, mine, theirs);
             }
             else
             {
-                GUILayout.Label(mine.Duel.Map == 0 ? "Waiting for the host to set up the duel."
+                GUILayout.Label(mine.Battle.Map == 0 ? "Waiting for the host to set up the battle."
                     : "Your game does not have the map the host picked.");
             }
             GUILayout.Space(4f);
@@ -352,41 +370,63 @@ namespace CWMultiplayer.Probe
                 }
             }
             GUI.enabled = true;
-            GUILayout.Label("Missiles are not shared yet, so leave them out of the duel.");
+            GUILayout.Label("Missiles are not shared yet, so do not use them.");
             DrawLeave("Leave session");
         }
 
         /// <summary>The duel maker. The host sets the scene; each player picks their own sub.</summary>
         private void DrawDuel(Lobby lobby, LobbyState mine, LobbyState theirs)
         {
-            DuelSettings duel = mine.Duel;
+            BattleSettings duel = mine.Battle;
             bool host = match.Hosting;
             if (DrawChoice("Map", Duels.Find(duel).Name, host))
             {
                 Choose("Choose a map", Duels.Maps.ConvertAll(map => map.Name), picked =>
                 {
-                    DuelSettings changed = lobby.Mine.Duel;
+                    BattleSettings changed = lobby.Mine.Battle;
                     changed.Map = (ushort)Duels.Maps[picked].Number;
                     lobby.SetUp(changed);
                 });
             }
-            List<string> subs = Duels.Subs.ConvertAll(sub => sub.Name);
-            // A guest who is ready has agreed to the whole picture, own sub included.
-            if (DrawChoice("Your sub", Duels.SubAt(mine.Sub).Name, host || !mine.Ready))
-            {
-                Choose("Choose your sub", subs, lobby.PickSub);
-            }
-            if (DrawChoice("Friend's sub", Duels.SubAt(theirs.Sub).Name, match.Simulating))
-            {
-                Choose("Choose the simulated friend's sub", subs, match.PickSimulatedSub);
-            }
+            DrawPickedSub(lobby, mine, host || !mine.Ready);
+            DrawFriendsSub(theirs);
             duel.Time = DrawStep("Time", Duels.Times, duel.Time, host);
             duel.Weather = DrawStep("Weather", Duels.Weathers, duel.Weather, host);
             duel.Sea = DrawStep("Sea", Duels.Seas, duel.Sea, host);
             duel.Layer = DrawStep("Sonar layer", Duels.Layers, duel.Layer, host);
-            if (host && !duel.Same(mine.Duel))
+            if (host && !duel.Same(mine.Battle))
             {
                 lobby.SetUp(duel);
+            }
+        }
+
+        /// <summary>What the guest sees of the host's campaign.</summary>
+        private void DrawSharedBattle(Lobby lobby, LobbyState mine, LobbyState theirs)
+        {
+            BattleSettings battle = mine.Battle;
+            GUILayout.Label("Campaign, battle " + battle.Battle + " of " + battle.Battles + ". You and the host are on the "
+                + "same side against " + Campaign.Count(battle.Enemies.Length) + " on " + Difficulty.Names[battle.Difficulty] + ".");
+            GUILayout.Label("Map: " + Duels.Find(battle).Name);
+            GUILayout.Label("Time: " + Duels.Times[battle.Time] + "     Weather: " + Duels.Weathers[battle.Weather]
+                + "     Sea: " + Duels.Seas[battle.Sea]);
+            DrawPickedSub(lobby, mine, !mine.Ready);
+            DrawFriendsSub(theirs);
+        }
+
+        // A guest who is ready has agreed to the whole picture, own sub included.
+        private void DrawPickedSub(Lobby lobby, LobbyState mine, bool allowed)
+        {
+            if (DrawChoice("Your sub", Duels.SubAt(mine.Sub).Name, allowed))
+            {
+                Choose("Choose your sub", Duels.Subs.ConvertAll(sub => sub.Name), lobby.PickSub);
+            }
+        }
+
+        private void DrawFriendsSub(LobbyState theirs)
+        {
+            if (DrawChoice("Friend's sub", Duels.SubAt(theirs.Sub).Name, match.Simulating))
+            {
+                Choose("Choose the simulated friend's sub", Duels.Subs.ConvertAll(sub => sub.Name), match.PickSimulatedSub);
             }
         }
 

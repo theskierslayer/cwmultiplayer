@@ -10,14 +10,14 @@ namespace CWMultiplayer.Probe
     /// <summary>
     /// Invites through a Steam lobby, and a link that Steam carries between the two players, through its
     /// own relays when needed, so that nobody has to open a port. The session's secret travels in the
-    /// lobby, which only the host's friends can enter. No Steam IDs are logged.
+    /// lobby, which only invited players can enter. No Steam IDs are logged.
     /// </summary>
     internal sealed class SteamFriends
     {
         private const string ColdWatersAppId = "541210";
         private const string ConnectLobbyArgument = "+connect_lobby";
         private const string SecretKey = "cwmp_secret";
-        private const int LobbyTypeFriendsOnly = 1;
+        private const int LobbyTypePrivate = 0; // By invitation. Type 1 lets every Steam friend walk in and take the seat.
         private const int MaxPlayers = 2;
         private const int ResultOk = 1;
         private const int LobbyEnterSuccess = 1;
@@ -123,7 +123,7 @@ namespace CWMultiplayer.Probe
             if (!lobbyPending)
             {
                 lobbyPending = true;
-                api.CreateLobby(matchmaking, LobbyTypeFriendsOnly, MaxPlayers);
+                api.CreateLobby(matchmaking, LobbyTypePrivate, MaxPlayers);
             }
         }
 
@@ -437,6 +437,10 @@ namespace CWMultiplayer.Probe
 
         private bool Send(ulong id, byte[] content)
         {
+            if (!Ready)
+            {
+                return false; // Steam is shut down, and calling into it now would crash the game.
+            }
             IntPtr buffer = Marshal.AllocHGlobal(content.Length);
             try
             {

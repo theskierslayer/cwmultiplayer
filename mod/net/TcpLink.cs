@@ -47,7 +47,14 @@ namespace CWMultiplayer.Net
         {
             socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
             Alive = true;
-            connecting = socket.BeginConnect(address, port, null, null);
+            try
+            {
+                connecting = socket.BeginConnect(address, port, null, null);
+            }
+            catch (SocketException)
+            {
+                Close(); // For example an address that cannot be called, or no network at all.
+            }
         }
 
         public void Send(byte[] message)

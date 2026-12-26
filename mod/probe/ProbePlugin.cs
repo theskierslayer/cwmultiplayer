@@ -11,7 +11,7 @@ namespace CWMultiplayer.Probe
     /// <summary>
     /// Early test version: two players can meet in a session and fight in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.10.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.11.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -37,7 +37,7 @@ namespace CWMultiplayer.Probe
                 + ", DotMod folder present: " + Directory.Exists(dotMod));
 
             steam = new SteamFriends(Show, () => Time.realtimeSinceStartup);
-            Match = new Multiplayer(Show, steam, new Campaign(Config, Show));
+            Match = new Multiplayer(Show, steam, new Campaign(Config));
             menu = new MainMenu(Match, () => message);
             alarm = new DepthAlarm(gameObject);
             int failed = Hooks.Install(new Harmony("theskierslayer.cwmultiplayer.probe"), Log.LogInfo, Log.LogError);
@@ -115,10 +115,12 @@ namespace CWMultiplayer.Probe
         {
             // type, method, hook, kind
             new[] { "LevelLoadManager", "LoadLevel", "MissionLoaded", "postfix" },
-            new[] { "VesselMovement", "MoveVessel", "SkipForRemoteSub", "prefix" },
-            new[] { "VesselMovement", "TranslateShipForward", "SkipForRemoteSub", "prefix" },
+            new[] { "VesselMovement", "MoveVessel", "SkipForPuppet", "prefix" },
+            new[] { "VesselMovement", "TranslateShipForward", "SkipForPuppet", "prefix" },
             new[] { "PlayerFunctions", "SetTimeCompression", "BlockTimeCompression", "prefix" },
-            new[] { "Enemy_Torpedo", "FireTorpedo", "BlockRemoteSubLaunch", "prefix" },
+            new[] { "Enemy_Torpedo", "FireTorpedo", "BlockPuppetTorpedo", "prefix" },
+            new[] { "Enemy_Missile", "LaunchMissile", "BlockPuppetMissile", "prefix" },
+            new[] { "Torpedo", "SetTorpedoTargetsList", "SpareComrade", "postfix" },
             new[] { "Compartment", "SinkShip", "VesselSunk", "postfix" },
             new[] { "Compartment", "OnTriggerEnter", "DecideHit", "prefix" },
             new[] { "Torpedo", "FixedUpdate", "StepCopy", "prefix" },
@@ -179,9 +181,15 @@ namespace CWMultiplayer.Probe
             }
         }
 
-        private static bool SkipForRemoteSub(VesselMovement __instance)
+        private static bool SkipForPuppet(VesselMovement __instance)
         {
-            return !RemoteSub.Is(__instance);
+            return !IsPuppet(__instance.parentVessel);
+        }
+
+        /// <summary>Whether the friend's game moves this sub: the friend's own, or an enemy it commands.</summary>
+        private static bool IsPuppet(Vessel vessel)
+        {
+            return vessel != null && (vessel == RemoteSub.Vessel || EnemySubs.IsPuppet(vessel));
         }
 
         // Only refuses to switch compression on; the game must still be able to switch it off.
@@ -190,14 +198,28 @@ namespace CWMultiplayer.Probe
             return RemoteSub.Vessel == null || __instance.timeCompressionToggle != 0;
         }
 
-        private static bool BlockRemoteSubLaunch(Enemy_Torpedo __instance)
+        private static bool BlockPuppetTorpedo(Enemy_Torpedo __instance)
         {
-            return !RemoteSub.Is(__instance.vesselmovement);
+            return !IsPuppet(__instance.vesselmovement.parentVessel);
+        }
+
+        private static bool BlockPuppetMissile(Enemy_Missile __instance)
+        {
+            return !IsPuppet(__instance.vesselmovement.parentVessel);
+        }
+
+        /// <summary>In a campaign the player's own torpedoes do not go after the friend's sub.</summary>
+        private static void SpareComrade(Torpedo __instance)
+        {
+            if (EnemySubs.Any && RemoteSub.Body != null && __instance.vesselFiredFrom == RemoteSub.Player)
+            {
+                __instance.targetsList.Remove(RemoteSub.Body.transform);
+            }
         }
 
         /// <summary>
-        /// Only the game of the player who is hit works out the damage. Here, torpedoes therefore pass
-        /// through the friend's sub, and hits by copies on our own sub are noted for their owner.
+        /// Only the game that commands a sub works out its damage. Here, torpedoes therefore pass through the
+        /// subs of the friend's game, and hits by copies on the subs of this game are noted for their owner.
         /// </summary>
         private static bool DecideHit(Compartment __instance, Collider otherObject)
         {
@@ -206,11 +228,12 @@ namespace CWMultiplayer.Probe
             {
                 return true;
             }
-            if (RemoteSub.Vessel != null && __instance.activeVessel == RemoteSub.Vessel)
+            Vessel struck = __instance.activeVessel;
+            if (IsPuppet(struck) || struck == RemoteSub.Player && SharedWeapons.IsFriendly(weapon))
             {
                 return false;
             }
-            if (__instance.activeVessel == RemoteSub.Player)
+            if (struck == RemoteSub.Player || EnemySubs.Any)
             {
                 SharedWeapons.Struck(weapon);
             }

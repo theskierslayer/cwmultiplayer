@@ -14,7 +14,7 @@ namespace CWMultiplayer.Net
     public enum Kind : byte
     {
         Hello = 1, Challenge, Join, Welcome, Reject,
-        Mission = 10, State, Ping, Leave, Weapons, WeaponGone, Countermeasure, Damage, Lobby, Start,
+        Mission = 10, State, Ping, Leave, Weapons, WeaponGone, Countermeasure, Damage, Lobby, Start, Enemies, BattleWon,
     }
 
     public enum Refusal : byte
@@ -97,7 +97,7 @@ namespace CWMultiplayer.Net
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 4;
+        public const ushort Version = 7;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;
@@ -273,13 +273,16 @@ namespace CWMultiplayer.Net
     }
 
     /// <summary>
-    /// Seals and opens messages after the handshake. The tag covers a counter that is never sent, so a
-    /// forged, repeated, dropped or reordered message fails.
+    /// Seals and opens messages after the handshake. The content is hidden, because it gives away where a
+    /// sub is. The tag covers a counter that is never sent, so a forged, repeated, dropped or reordered
+    /// message fails, and it is checked before anything else is done with the message.
     /// </summary>
     public sealed class Channel
     {
         private readonly byte[] sendKey;
         private readonly byte[] receiveKey;
+        private readonly byte[] sendMask;
+        private readonly byte[] receiveMask;
         private ulong sent;
         private ulong received;
 
@@ -289,12 +292,16 @@ namespace CWMultiplayer.Net
             byte[] toGuest = Wire.Mac(key, "to guest", hostNonce, guestNonce);
             sendKey = isHost ? toGuest : toHost;
             receiveKey = isHost ? toHost : toGuest;
+            byte[] maskToHost = Wire.Mac(key, "mask to host", hostNonce, guestNonce);
+            byte[] maskToGuest = Wire.Mac(key, "mask to guest", hostNonce, guestNonce);
+            sendMask = isHost ? maskToGuest : maskToHost;
+            receiveMask = isHost ? maskToHost : maskToGuest;
         }
 
         public byte[] Seal(Kind kind, byte[] body)
         {
-            byte[] plain = Wire.Message(kind, body);
-            return Wire.Join(plain, Tag(sendKey, sent++, plain));
+            byte[] hidden = Mask(sendMask, sent, Wire.Message(kind, body));
+            return Wire.Join(hidden, Tag(sendKey, sent++, hidden));
         }
 
         public Kind Open(byte[] message, out byte[] body)
@@ -304,19 +311,38 @@ namespace CWMultiplayer.Net
             {
                 throw new ProtocolException("message too short");
             }
-            byte[] plain = Wire.Slice(message, 0, size);
-            if (!Wire.SameBytes(Tag(receiveKey, received, plain), Wire.Slice(message, size, Wire.TagSize)))
+            byte[] hidden = Wire.Slice(message, 0, size);
+            if (!Wire.SameBytes(Tag(receiveKey, received, hidden), Wire.Slice(message, size, Wire.TagSize)))
             {
                 throw new ProtocolException("message failed its authenticity check");
             }
-            received++;
+            byte[] plain = Mask(receiveMask, received++, hidden);
             body = Wire.Slice(plain, 1, size - 1);
             return (Kind)plain[0];
         }
 
-        private static byte[] Tag(byte[] key, ulong number, byte[] plain)
+        private static byte[] Tag(byte[] key, ulong number, byte[] hidden)
         {
-            return Wire.Slice(Wire.Mac(key, "message", BitConverter.GetBytes(number), plain), 0, Wire.TagSize);
+            return Wire.Slice(Wire.Mac(key, "message", BitConverter.GetBytes(number), hidden), 0, Wire.TagSize);
+        }
+
+        /// <summary>
+        /// Hides or reveals: doing it twice gives back the original. Each message number is used once per key,
+        /// so no two messages get the same mask.
+        /// </summary>
+        private static byte[] Mask(byte[] key, ulong number, byte[] data)
+        {
+            byte[] result = new byte[data.Length];
+            byte[] mask = null;
+            for (int i = 0; i < data.Length; i++)
+            {
+                if (i % 32 == 0)
+                {
+                    mask = Wire.Mac(key, "mask", BitConverter.GetBytes(number), BitConverter.GetBytes(i / 32));
+                }
+                result[i] = (byte)(data[i] ^ mask[i % 32]);
+            }
+            return result;
         }
     }
 }

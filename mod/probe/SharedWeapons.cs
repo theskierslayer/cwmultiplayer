@@ -8,8 +8,9 @@ using UnityEngine;
 namespace CWMultiplayer.Probe
 {
     /// <summary>
-    /// Torpedoes, decoys and noisemakers of both players. A weapon is steered by its owner's game. The other
-    /// game shows a copy that follows it, and lets the copy hit that player with the game's own damage code.
+    /// Torpedoes, decoys and noisemakers of both players and of the enemies they fight together. A weapon is
+    /// steered by the game that fired it. The other game shows a copy that follows it, and lets the copy hit
+    /// the subs of that game with the game's own damage code.
     /// </summary>
     internal static class SharedWeapons
     {
@@ -53,14 +54,15 @@ namespace CWMultiplayer.Probe
             Finished.Clear();
         }
 
-        /// <summary>The player's own weapons in the water, as the other game needs to know them.</summary>
+        /// <summary>The weapons in the water that this game steers, as the other game needs to know them.</summary>
         internal static WeaponState[] Read(Vessel player, Transform friend)
         {
             Own.RemoveAll(mine => mine.Weapon == null);
             List<WeaponState> list = new List<WeaponState>();
             foreach (Torpedo weapon in Sensors.torpedoObjects)
             {
-                if (weapon == null || weapon.destroyMe || weapon.isAirborne || weapon.vesselFiredFrom != player
+                if (weapon == null || weapon.destroyMe || weapon.isAirborne
+                    || weapon.vesselFiredFrom != player && !EnemySubs.Any || IsCopy(weapon)
                     || !IsShared(weapon.databaseweapondata) || list.Count == WeaponState.MaxPerMessage)
                 {
                     continue;
@@ -70,7 +72,7 @@ namespace CWMultiplayer.Probe
                 {
                     mine = new Mine { Id = nextId++, Weapon = weapon };
                     Own.Add(mine);
-                    Note("you fired", weapon, mine.Id);
+                    Note(weapon.vesselFiredFrom == player ? "you fired" : "enemy fired", weapon, mine.Id);
                 }
                 Vector3 position = weapon.transform.position;
                 Vector3 angles = weapon.transform.eulerAngles;
@@ -86,21 +88,24 @@ namespace CWMultiplayer.Probe
                     Speed = Mathf.Clamp(weapon.actualCurrentSpeed, 0f, 5f),
                     Flags = (weapon.sensorsActive ? WeaponFlags.Searching : WeaponFlags.None)
                         | (weapon.targetTransform == friend && friend != null ? WeaponFlags.Homing : WeaponFlags.None)
-                        | (weapon.passiveHoming ? WeaponFlags.Passive : WeaponFlags.None),
+                        | (weapon.passiveHoming ? WeaponFlags.Passive : WeaponFlags.None)
+                        | (weapon.vesselFiredFrom == player ? WeaponFlags.None : WeaponFlags.Hostile),
                 });
             }
             return list.ToArray();
         }
 
         /// <summary>The other game says that one of our weapons ended there.</summary>
-        internal static bool EndOwn(ushort id)
+        internal static bool EndOwn(ushort id, out bool byEnemy)
         {
+            byEnemy = false;
             Mine mine = Own.Find(known => known.Id == id);
             if (mine == null || mine.Weapon == null)
             {
                 return false;
             }
             mine.Weapon.destroyMe = true;
+            byEnemy = mine.Weapon.vesselFiredFrom != RemoteSub.Player;
             return true;
         }
 
@@ -128,7 +133,8 @@ namespace CWMultiplayer.Probe
                         continue;
                     }
                     Copies.Add(state.Id, copy);
-                    Note("friend fired", copy.Weapon, state.Id);
+                    Note((state.Flags & WeaponFlags.Hostile) != 0 ? "enemy of your friend fired" : "friend fired",
+                        copy.Weapon, state.Id);
                 }
                 if (!copy.Homed && (state.Flags & WeaponFlags.Homing) != 0)
                 {
@@ -162,7 +168,7 @@ namespace CWMultiplayer.Probe
                 Copy copy = Copies[id];
                 if (copy.Weapon == null || copy.Weapon.destroyMe)
                 {
-                    Note(copy.Struck ? "friend's weapon hit you" : "friend's weapon ended here without a hit",
+                    Note(copy.Struck ? "friend's weapon hit" : "friend's weapon ended here without a hit",
                         copy.Weapon, id);
                     ended.Add(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = id, Hit = copy.Struck });
                     Copies.Remove(id);
@@ -175,6 +181,13 @@ namespace CWMultiplayer.Probe
         internal static bool IsCopy(Torpedo weapon)
         {
             return Find(weapon) != null;
+        }
+
+        /// <summary>A comrade's own weapon, which must not hurt this player.</summary>
+        internal static bool IsFriendly(Torpedo weapon)
+        {
+            Copy copy = Find(weapon);
+            return copy != null && EnemySubs.Any && (copy.State.Flags & WeaponFlags.Hostile) == 0;
         }
 
         internal static void Struck(Torpedo weapon)
@@ -216,14 +229,15 @@ namespace CWMultiplayer.Probe
             return true;
         }
 
-        /// <summary>A noisemaker or knuckle appeared. Returns true if it is the player's, for the friend's game.</summary>
+        /// <summary>A noisemaker or knuckle appeared. Returns true if the friend's game has to be told.</summary>
         internal static bool IsOwnCountermeasure(Noisemaker made, Vessel player, out CombatEvent e)
         {
             e = new CombatEvent();
             DatabaseCountermeasureData data = made.databasecountermeasuredata;
             Vector3 position = made.transform.position;
             if (placing || player == null || data == null || !data.isNoisemaker && !data.isKnuckle
-                || Vector3.Distance(position, player.transform.position) > DroppedNearby)
+                || Vector3.Distance(position, player.transform.position) > DroppedNearby
+                && !EnemySubs.IsNearCommanded(position, DroppedNearby))
             {
                 return false;
             }
@@ -244,21 +258,30 @@ namespace CWMultiplayer.Probe
             {
                 return;
             }
-            Noisemaker made = ObjectPoolManager.CreatePooled(data.countermeasureObject, new Vector3(e.X, e.Y, e.Z),
-                Quaternion.identity).GetComponent<Noisemaker>();
-            made.gameObject.SetActive(true);
-            made.databasecountermeasuredata = data;
-            made.playerGenerated = false;
+            Vector3 position = new Vector3(e.X, e.Y, e.Z);
+            GameObject thing = ObjectPoolManager.CreatePooled(data.countermeasureObject, position, Quaternion.identity);
             placing = true;
             try
             {
+                Noisemaker made = thing.GetComponent<Noisemaker>();
+                thing.SetActive(true);
+                made.databasecountermeasuredata = data;
+                made.playerGenerated = false;
                 Sensors.AddNoiseMakerToArray(made);
+                bool comrade = EnemySubs.Any && RemoteSub.Body != null
+                    && Vector3.Distance(position, RemoteSub.Body.transform.position) <= DroppedNearby;
+                made.tacMapNoisemakerIcon.shipDisplayIcon.color = Sensors.tacticalmap.navyColors[comrade ? 0 : 1];
+            }
+            catch (Exception problem)
+            {
+                ProbePlugin.Log.LogError("friend's noisemaker cannot be shown: " + problem);
+                UnityEngine.Object.Destroy(thing);
+                return;
             }
             finally
             {
                 placing = false;
             }
-            made.tacMapNoisemakerIcon.shipDisplayIcon.color = Sensors.tacticalmap.navyColors[1];
             ProbePlugin.Log.LogInfo("friend dropped " + (data.isKnuckle ? "a knuckle" : "a noisemaker"));
         }
 
@@ -327,11 +350,27 @@ namespace CWMultiplayer.Probe
             }
             GameObject made = (GameObject)UnityEngine.Object.Instantiate(model,
                 new Vector3(state.X, state.Y, state.Z), Quaternion.Euler(state.Pitch, state.Heading, 0f));
+            try
+            {
+                return new Copy { Weapon = SetUp(made, data, state) };
+            }
+            catch (Exception e)
+            {
+                ProbePlugin.Log.LogError("friend's weapon cannot be shown: " + e);
+                UnityEngine.Object.Destroy(made);
+                return null;
+            }
+        }
+
+        private static Torpedo SetUp(GameObject made, DatabaseWeaponData data, WeaponState state)
+        {
+            bool hostile = (state.Flags & WeaponFlags.Hostile) != 0 && EnemySubs.Any;
             made.SetActive(true);
             Torpedo weapon = made.GetComponent<Torpedo>();
             weapon.databaseweapondata = data;
-            weapon.vesselFiredFrom = RemoteSub.Body;
-            weapon.whichNavy = 1;
+            weapon.vesselFiredFrom = hostile ? EnemySubs.First : RemoteSub.Body;
+            // The enemies that this game commands only run from the player's side.
+            weapon.whichNavy = EnemySubs.Any && !hostile ? 0 : 1;
             weapon.isAirborne = false;
             weapon.InitialiseTorpedo();
             weapon.onWire = false;
@@ -342,7 +381,7 @@ namespace CWMultiplayer.Probe
             {
                 weapon.parachuteTransform.gameObject.SetActive(false);
             }
-            return new Copy { Weapon = weapon };
+            return weapon;
         }
 
         /// <summary>Gives the player the usual signs: the torpedo's pings, and the warning when it is after them.</summary>

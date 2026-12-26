@@ -92,5 +92,8 @@ Known limit: each game must know where the other sub is in order to run its sona
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss are built and
    pass the tests outside the game; still to prove in the game. Next: missiles.
    The lobby has a duel maker: the host picks the map, time, weather, sea and sonar layer, each player picks a sub,
-   and both games build the same mission from that. Also still to prove in the game.
+   and both games build the same mission from that. Proven in the game with the simulated friend.
+   A custom campaign can be fought alone or by two players on one side. The game's AI only hunts the player of its own
+   game, so each enemy is commanded by one of the two games, which the host decides, and the other game shows it as a
+   puppet. Still to prove in the game.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.

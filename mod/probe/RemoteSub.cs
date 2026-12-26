@@ -3,27 +3,23 @@ using UnityEngine;
 
 namespace CWMultiplayer.Probe
 {
-    /// <summary>The enemy sub that stands in for the other player. Their game moves it instead of the AI.</summary>
+    /// <summary>The sub that stands in for the other player: an enemy in a duel, a comrade in a campaign.</summary>
     internal static class RemoteSub
     {
-        private const float MaxGuessSeconds = 1.5f; // How long to keep a sub moving without news.
-        private const float JumpDistance = 3f;      // About 225 yards. Further than this it is placed, not moved.
-        private const float MaxUnitsPerSecond = 1f; // Well above any sub's speed.
+        private const int Comrade = 2; // The game's own side numbers are 0 for the player and 1 for the enemy.
+        private const float StartDistance = 8f;  // About 600 yards.
+        private const float FarAway = 4000f;
 
-        private const float PingSeconds = 10f;      // The game's own pace for active sonar.
+        private static Puppet puppet;
+        private static int count;
+        private static bool seenAfloat;
+        private static bool away;
 
         /// <summary>The friend's sub while it is afloat and theirs to move, otherwise null.</summary>
-        internal static Vessel Vessel;
+        internal static Vessel Vessel { get { return puppet != null && puppet.Held && !away ? puppet.Body : null; } }
 
         /// <summary>The same sub, but kept after it has sunk, because its torpedoes may still run.</summary>
-        internal static Vessel Body;
-
-        private static SubState latest;
-        private static Vector3 velocity;
-        private static float latestTime;
-        private static int count;
-        private static float nextPing;
-        private static bool seenAfloat;
+        internal static Vessel Body { get { return puppet == null ? null : puppet.Body; } }
 
         internal static Vessel Player
         {
@@ -32,11 +28,6 @@ namespace CWMultiplayer.Probe
                 Vessel[] list = GameDataManager.playervesselsonlevel;
                 return list != null && list.Length > 0 ? list[0] : null;
             }
-        }
-
-        internal static bool Is(VesselMovement movement)
-        {
-            return Vessel != null && movement.parentVessel == Vessel;
         }
 
         /// <summary>Takes the mission's first enemy sub away from the AI. It waits in place for news.</summary>
@@ -51,10 +42,8 @@ namespace CWMultiplayer.Probe
             {
                 if (enemy != null && !enemy.isSinking && enemy.databaseshipdata.shipType == "SUBMARINE")
                 {
-                    enemy.vesselai.enabled = false;
-                    enemy.vesselmovement.isCruising = false;
-                    enemy.vesselmovement.shipSpeed.z = 0f;
-                    Vessel = Body = enemy;
+                    puppet = new Puppet(enemy, true);
+                    away = false;
                     count = 0;
                     return true;
                 }
@@ -62,9 +51,38 @@ namespace CWMultiplayer.Probe
             return false;
         }
 
+        /// <summary>For a campaign battle: takes this sub, puts it next to the player, and makes it no enemy.</summary>
+        internal static void TakeComrade(Vessel sub)
+        {
+            sub.whichNavy = Comrade;
+            puppet = new Puppet(sub, true);
+            away = false;
+            count = 0;
+            puppet.Place(Player.transform.position + Player.transform.right * StartDistance, Player.transform.rotation);
+        }
+
+        /// <summary>For the guest of a campaign battle: starts next to the host, wherever that is by now.</summary>
+        internal static void JoinHost(SubState host)
+        {
+            Quaternion facing = Quaternion.Euler(0f, host.Heading, 0f);
+            Player.transform.position = new Vector3(host.X, host.Y, host.Z) + facing * Vector3.right * StartDistance;
+            Player.transform.rotation = facing;
+        }
+
+        /// <summary>A friend who left for good would otherwise stay behind as a silent sub to run into.</summary>
+        internal static void SendAway()
+        {
+            if (Vessel != null)
+            {
+                Transform place = Vessel.transform;
+                puppet.Place(new Vector3(FarAway, place.position.y, FarAway), place.rotation);
+                away = true;
+            }
+        }
+
         internal static void Forget()
         {
-            Vessel = Body = null;
+            puppet = null;
             count = 0;
             seenAfloat = false;
         }
@@ -72,24 +90,16 @@ namespace CWMultiplayer.Probe
         /// <summary>Takes over the damage the friend reports. Returns true when that sinks the sub.</summary>
         internal static bool Damage(float damage, bool sinking)
         {
-            if (Vessel == null)
-            {
-                return false;
-            }
-            DamageSystem system = Vessel.damagesystem;
-            // Below 1, because only their game decides when it sinks. More damage makes a sub louder.
-            system.shipCurrentDamagePoints = Mathf.Min(damage, 0.99f) * system.shipTotalDamagePoints;
             seenAfloat |= !sinking;
             // A friend who is still in the last round, already sunk, must not sink the sub of a new round.
-            if (!sinking || !seenAfloat)
-            {
-                return false;
-            }
-            Vessel sunk = Vessel;
-            Vessel = null; // From here the game moves it, to the bottom.
-            system.vesselDamagedByPlayer = true;
-            sunk.bouyancyCompartments[0].SinkShip(sunk, false);
-            return true;
+            return puppet != null && puppet.Damage(damage, sinking && seenAfloat);
+        }
+
+        internal static float DamageOf(Vessel sub)
+        {
+            DamageSystem system = sub.damagesystem;
+            return system.shipTotalDamagePoints > 0f
+                ? Mathf.Clamp01(system.shipCurrentDamagePoints / system.shipTotalDamagePoints) : 0f;
         }
 
         internal static void SwapPlaces()
@@ -132,46 +142,16 @@ namespace CWMultiplayer.Probe
                 return false;
             }
             bool first = count == 0;
-            float seconds = (state.TimeMs - (float)latest.TimeMs) / 1000f;
-            Vector3 moved = Position(state) - Position(latest);
-            velocity = first || seconds < 0.02f || seconds > 5f
-                ? Vector3.zero : Vector3.ClampMagnitude(moved / seconds, MaxUnitsPerSecond);
-            latest = state;
-            latestTime = now;
             count = stateCount;
+            puppet.Follow(state, now);
             return first;
         }
 
         internal static void Move(float now, float seconds)
         {
-            if (Vessel == null || count == 0)
+            if (puppet != null)
             {
-                return;
-            }
-            if (Vessel.isSinking)
-            {
-                Vessel = null;
-                return;
-            }
-            Transform place = Vessel.transform;
-            Vector3 goal = Position(latest) + velocity * Mathf.Min(now - latestTime, MaxGuessSeconds);
-            Quaternion facing = Quaternion.Euler(latest.Pitch, latest.Heading, latest.Roll);
-            bool near = Vector3.Distance(place.position, goal) < JumpDistance;
-            float share = near ? 1f - Mathf.Exp(-5f * seconds) : 1f;
-            place.position = Vector3.Lerp(place.position, goal, share);
-            place.rotation = Quaternion.Slerp(place.rotation, facing, share);
-            // The sonar model reads these, so the sub also sounds right.
-            Vessel.vesselmovement.shipSpeed.z = latest.Speed;
-            Vessel.vesselmovement.telegraphValue = Mathf.Min(latest.Telegraph,
-                Vessel.databaseshipdata.telegraphSpeeds.Length - 1);
-            Vessel.vesselmovement.isCavitating = latest.Cavitating;
-            Vessel.acoustics.usingActiveSonar = latest.Pinging;
-            if (latest.Pinging && now >= nextPing)
-            {
-                nextPing = now + PingSeconds;
-                Vessel.vesselmovement.pingSound.Play();
-                TacticalMap map = UIFunctions.globaluifunctions.playerfunctions.sensormanager.tacticalmap;
-                map.DrawPingLine(place, map.pingLines[0]);
+                puppet.Move(now, seconds);
             }
         }
 
@@ -184,13 +164,7 @@ namespace CWMultiplayer.Probe
                 + " depth=" + depth.ToString("0") + "ft"
                 + " hdg=" + v.transform.eulerAngles.y.ToString("0")
                 + " kts=" + (v.vesselmovement.shipSpeed.z * 10f).ToString("0.0")
-                + " damage=" + (100f * v.damagesystem.shipCurrentDamagePoints
-                    / Mathf.Max(1f, v.damagesystem.shipTotalDamagePoints)).ToString("0") + "%";
-        }
-
-        private static Vector3 Position(SubState state)
-        {
-            return new Vector3(state.X, state.Y, state.Z);
+                + " damage=" + (100f * DamageOf(v)).ToString("0") + "%";
         }
     }
 }
