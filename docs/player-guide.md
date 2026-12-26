@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.12.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.13.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -46,7 +46,8 @@ You and your friend can use either one, as long as the version number is the sam
 A **Multiplayer** entry should appear in the main menu, below **Single Mission**. If it does not, see
 [Troubleshooting](#troubleshooting).
 
-The installer is new in 0.12.0. Its parts pass their tests, but it has not been run on Windows yet. It is not signed, so Windows may warn about an unknown publisher.
+The installer has updated an older version on a real Windows PC. Installing DotMod with it and removing the mod pass their tests, but have not been tried on Windows yet. It is not
+signed, so Windows may warn about an unknown publisher.
 
 Without DotMod, no game file is replaced. The mod is loaded when the game starts, by the mod loader BepInEx, which the installer adds. If you already have
 BepInEx for other mods, the installer uses yours and leaves it as it is.
@@ -119,11 +120,11 @@ This is about a duel. In a campaign, see [With a friend](#with-a-friend).
 
 Your friend's sub takes the place of the enemy submarine, moved by their game instead of the computer.
 
-**Shared:** the subs' movement, noise and damage, torpedoes, decoys, noisemakers, knuckles and active sonar.
-**Not shared:** missiles, so do not use them.
+**Shared:** the subs' movement, noise and damage, torpedoes, missiles, decoys, noisemakers, knuckles and active sonar.
 
-- A hit counts in the game of the player who was hit. Your torpedo passes through your friend's sub on your screen until their
-  game reports the hit, and then you see "Your torpedo hit ...".
+- A hit counts in the game of the player who was hit. Your torpedo or missile passes through your friend's sub on your screen until their
+  game reports the hit, and then you see "Your torpedo hit ..." or "Your missile hit ...".
+- A missile that drops a torpedo can hit any sub. Other missiles only hit a sub at the surface, as in the game itself.
 - Time compression cannot be switched on while your friend's sub is in the mission.
 
 ### How it ends
@@ -192,7 +193,7 @@ To try this without a friend, use the [simulated friend](#test-alone). It stays 
 What the simulated friend does in a duel:
 
 - It appears about 3,000 yards off your right side, at your depth, and circles slowly at 8 to 16 knots.
-- It fires a torpedo after about 45 seconds, and again from time to time, one at a time.
+- It fires a torpedo after about 45 seconds, and again from time to time, one at a time. If its sub carries both, it takes turns with torpedoes and missiles.
 - It drops a noisemaker when your torpedo gets close, at most every 30 seconds.
 - Your noisemakers have an even chance of distracting its torpedo for a while.
 - Two hits from you sink it.
@@ -305,8 +306,8 @@ The mod does not write the join code or Steam IDs to it.
 ## Known limits
 
 - Two players only.
-- Missiles, surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, the installer, a second real player, joining by code from another PC, and opening a router port. The
+- Surface ships and aircraft are not shared.
+- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, missiles between players, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.

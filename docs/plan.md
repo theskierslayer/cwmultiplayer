@@ -94,11 +94,13 @@ Known limit: each game must know where the other sub is in order to run its sona
 1. **Feasibility.** Done.
 2. **Connect two games.** Hosting, joining, Steam invites and sub movement are built. Proven in the game with the simulated friend; still to prove with a real one.
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss are built and
-   pass the tests outside the game; still to prove in the game. Next: missiles.
+   pass the tests outside the game; still to prove in the game. Missiles are
+   shared the same way since 0.13.0: the game that fired one steers it, and the game of the sub it reaches decides the hit.
+   Proven outside the game only.
    The lobby has a duel maker: the host picks the map, time, weather, sea and sonar layer, each player picks a sub,
    and both games build the same mission from that. Proven in the game with the simulated friend.
    A custom campaign can be fought alone or by two players on one side. The game's AI only hunts the player of its own
    game, so each enemy is commanded by one of the two games, which the host decides, and the other game shows it as a
    puppet. Still to prove in the game.
 4. **Easy install.** `installer` builds one program that finds the Steam folder, adds the mod, offers DotMod, and can remove everything.
-   Tested outside Windows only; still to prove on a real PC.
+   Installing over an older version worked on a real PC with 0.12.2. Installing DotMod and removing are tested outside Windows only.

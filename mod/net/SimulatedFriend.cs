@@ -4,10 +4,19 @@ using System.Net;
 
 namespace CWMultiplayer.Net
 {
+    /// <summary>The game's numbers for what the simulated friend's sub carries, or -1 for what it does not have.</summary>
+    public struct Arsenal
+    {
+        public int Torpedo;
+        public int Noisemaker;
+        public int Missile;
+        public int Dropped; // The torpedo that the missile carries.
+    }
+
     /// <summary>
     /// A pretend second player for testing alone. It joins the hosted session over a real connection and
     /// the full handshake, and only knows what a real friend's game would be told. It sails a circle,
-    /// fires a torpedo now and then, drops noisemakers and can be sunk. In a campaign it is on the player's
+    /// fires a torpedo or a missile now and then, drops noisemakers and can be sunk. In a campaign it is on the player's
     /// side instead: it stays close and fires at the enemies. It never commands any of them.
     /// </summary>
     public sealed class SimulatedFriend
@@ -22,6 +31,16 @@ namespace CWMultiplayer.Net
         private const float TorpedoTurn = 10f;       // degrees per second
         private const float TorpedoClimb = 0.03f;    // units per second
         private const double TorpedoSeconds = 400;
+        private const float MissileSpeed = 45f * UnitsPerSecond;
+        private const float MissileBoost = 0.5f;     // units per second, every second
+        private const float MissileUnderWater = 4f * UnitsPerSecond;
+        private const float MissileClimb = 40f;      // degrees
+        private const float MissileHeight = 1002f;   // about 450 feet above the sea
+        private const float MissileTurn = 40f;       // degrees per second
+        private const float DiveDistance = 10f;
+        private const float DropDistance = 6f;       // about 450 yards
+        private const double MissileSeconds = 120;
+        private const float Surface = 1000f;
         private const float SearchDistance = 27f;    // about 2000 yards
         private const float HomingDistance = 14f;    // about 1000 yards
         private const double FooledSeconds = 25;
@@ -39,8 +58,7 @@ namespace CWMultiplayer.Net
         private readonly Session session;
         private readonly Lobby lobby = new Lobby(false);
         private readonly Func<double> clock;
-        private readonly Func<int> torpedoType;
-        private readonly Func<int> noisemakerType;
+        private readonly Func<Arsenal> arsenal;
         private readonly Random random = new Random();
         private readonly List<ushort> resolved = new List<ushort>(); // Weapons that already hit it.
         private int mission;
@@ -58,6 +76,12 @@ namespace CWMultiplayer.Net
         private bool torpedoRuns;
         private double torpedoAge;
         private double fooledUntil;
+        private WeaponState missile;
+        private bool missileRuns;
+        private double missileAge;
+        private float aimX, aimZ; // Where the missile goes: the target's place when it was fired.
+        private int shots;
+        private ushort weaponId;
         private int prey; // In a campaign: the enemy its torpedo is after.
 
         private bool OnYourSide { get { return !lobby.Mine.Battle.IsDuel; } }
@@ -69,14 +93,11 @@ namespace CWMultiplayer.Net
 
         public string CloseReason { get { return session.CloseReason; } }
 
-        /// <param name="torpedoType">The game's number for the torpedo to fire, or -1 to hold fire.</param>
-        /// <param name="noisemakerType">The same for noisemakers.</param>
-        public SimulatedFriend(int port, byte[] secret, Identity host, Func<double> clock,
-            Func<int> torpedoType, Func<int> noisemakerType)
+        /// <param name="arsenal">Asked whenever it wants to use something, because its sub can change.</param>
+        public SimulatedFriend(int port, byte[] secret, Identity host, Func<double> clock, Func<Arsenal> arsenal)
         {
             this.clock = clock;
-            this.torpedoType = torpedoType;
-            this.noisemakerType = noisemakerType;
+            this.arsenal = arsenal;
             Identity me = new Identity("Simulated friend", host.GameCode, host.GameData);
             session = new Session(new TcpLink(IPAddress.Loopback, port), false, secret, me, clock);
         }
@@ -124,8 +145,18 @@ namespace CWMultiplayer.Net
                     Fight();
                 }
                 RunTorpedo(seconds);
+                RunMissile(seconds);
                 session.SendState(sub);
-                session.SendWeapons(torpedoRuns ? new[] { torpedo } : new WeaponState[0]);
+                List<WeaponState> weapons = new List<WeaponState>();
+                if (torpedoRuns)
+                {
+                    weapons.Add(torpedo);
+                }
+                if (missileRuns)
+                {
+                    weapons.Add(missile);
+                }
+                session.SendWeapons(weapons.ToArray());
                 if (patrol >= nextReport)
                 {
                     ReportDamage();
@@ -165,8 +196,8 @@ namespace CWMultiplayer.Net
             sub.Cavitating = sub.Pinging = false;
             patrol = nextNoisemaker = nextReport = 0;
             nextShot = FirstShotSeconds;
-            damage = 0;
-            torpedoRuns = false;
+            damage = shots = 0;
+            torpedoRuns = missileRuns = false;
             resolved.Clear();
         }
 
@@ -229,29 +260,66 @@ namespace CWMultiplayer.Net
                         return;
                     }
                 }
-                else if (distance < NoisemakerDistance && patrol >= nextNoisemaker && noisemakerType() >= 0)
+                else if (distance < NoisemakerDistance && patrol >= nextNoisemaker
+                    && arsenal().Noisemaker >= 0)
                 {
                     nextNoisemaker = patrol + NoisemakerSeconds;
                     session.SendEvent(new CombatEvent
                     {
-                        Kind = Kind.Countermeasure, Type = (ushort)noisemakerType(), X = sub.X, Y = sub.Y, Z = sub.Z,
+                        Kind = Kind.Countermeasure, Type = (ushort)arsenal().Noisemaker, X = sub.X, Y = sub.Y, Z = sub.Z,
                     });
                 }
             }
-            if (patrol >= nextShot && !torpedoRuns && torpedoType() >= 0 && (!OnYourSide || FindPrey()))
+            if (patrol >= nextShot && !torpedoRuns && !missileRuns && (!OnYourSide || FindPrey()))
             {
-                nextShot = patrol + NextShotSeconds;
-                torpedoRuns = true;
-                torpedoAge = fooledUntil = 0;
-                torpedo.Id++;
-                torpedo.Type = (ushort)torpedoType();
-                torpedo.X = sub.X;
-                torpedo.Y = sub.Y;
-                torpedo.Z = sub.Z;
-                torpedo.Heading = sub.Heading;
-                torpedo.Pitch = 0;
-                torpedo.Speed = TorpedoSpeed;
+                Shoot(arsenal());
             }
+        }
+
+        /// <summary>Torpedoes and missiles in turn, if its sub has both.</summary>
+        private void Shoot(Arsenal has)
+        {
+            nextShot = patrol + NextShotSeconds;
+            SubState target;
+            if (has.Missile >= 0 && (shots % 2 == 1 || has.Torpedo < 0) && TryFindTarget(out target))
+            {
+                missile = Launch(has.Missile, sub.X, sub.Y, sub.Z, sub.Heading, MissileUnderWater);
+                missileRuns = true;
+                missileAge = 0;
+                aimX = target.X;
+                aimZ = target.Z;
+                shots++;
+            }
+            else if (has.Torpedo >= 0)
+            {
+                Swim(has.Torpedo, sub.X, sub.Y, sub.Z, sub.Heading);
+                shots++;
+            }
+        }
+
+        private void Swim(int type, float x, float y, float z, float heading)
+        {
+            torpedo = Launch(type, x, y, z, heading, TorpedoSpeed);
+            torpedoRuns = true;
+            torpedoAge = fooledUntil = 0;
+        }
+
+        private WeaponState Launch(int type, float x, float y, float z, float heading, float speed)
+        {
+            return new WeaponState { Id = ++weaponId, Type = (ushort)type, X = x, Y = y, Z = z, Heading = heading, Speed = speed };
+        }
+
+        /// <summary>The player, or the enemy it is after in a campaign. False if that one is sunk or not in the list.</summary>
+        private bool TryFindTarget(out SubState target)
+        {
+            target = session.PeerState;
+            if (!OnYourSide)
+            {
+                return true;
+            }
+            EnemyState enemy = Array.Find(session.PeerEnemies.Enemies, other => other.Index == prey);
+            target = enemy.Sub;
+            return !enemy.Sinking && enemy.Sub.Y != 0;
         }
 
         private bool FindPrey()
@@ -280,6 +348,10 @@ namespace CWMultiplayer.Net
                 {
                     torpedoRuns = false;
                 }
+                else if (e.Kind == Kind.WeaponGone && e.WeaponId == missile.Id)
+                {
+                    missileRuns = false;
+                }
                 else if (e.Kind == Kind.Countermeasure && torpedoRuns && random.Next(2) == 0
                     && Distance(torpedo.X, torpedo.Y, torpedo.Z, e.X, e.Y, e.Z) < HomingDistance)
                 {
@@ -300,16 +372,11 @@ namespace CWMultiplayer.Net
                 torpedoRuns = false;
                 return;
             }
-            SubState target = session.PeerState;
-            if (OnYourSide)
+            SubState target;
+            if (!TryFindTarget(out target))
             {
-                EnemyState enemy = Array.Find(session.PeerEnemies.Enemies, other => other.Index == prey);
-                if (enemy.Sinking || enemy.Sub.Y == 0) // Sunk, or not in the list.
-                {
-                    torpedoRuns = false;
-                    return;
-                }
-                target = enemy.Sub;
+                torpedoRuns = false;
+                return;
             }
             float distance = Distance(torpedo.X, torpedo.Y, torpedo.Z, target.X, target.Y, target.Z);
             bool fooled = torpedoAge < fooledUntil;
@@ -325,6 +392,57 @@ namespace CWMultiplayer.Net
             double course = torpedo.Heading * Math.PI / 180;
             torpedo.X = Limit(torpedo.X + TorpedoSpeed * seconds * (float)Math.Sin(course));
             torpedo.Z = Limit(torpedo.Z + TorpedoSpeed * seconds * (float)Math.Cos(course));
+        }
+
+        /// <summary>
+        /// Climbs out of the water, flies to where the target was, and drops its torpedo there. A missile without one
+        /// dives at the target, which it can only hit at the surface.
+        /// </summary>
+        private void RunMissile(float seconds)
+        {
+            if (!missileRuns)
+            {
+                return;
+            }
+            missileAge += seconds;
+            SubState target;
+            if (missileAge > MissileSeconds || !TryFindTarget(out target))
+            {
+                missileRuns = false;
+                return;
+            }
+            bool flies = missile.Y > Surface;
+            float distance = Distance(missile.X, 0, missile.Z, aimX, 0, aimZ);
+            int dropped = arsenal().Dropped;
+            if (flies && dropped >= 0 && distance < DropDistance)
+            {
+                missileRuns = false;
+                Swim(dropped, missile.X, Surface - 0.05f, missile.Z, missile.Heading);
+                return;
+            }
+            float pitch = -MissileClimb;
+            if (flies)
+            {
+                bool dives = dropped < 0 && distance < DiveDistance;
+                missile.Speed = Math.Min(MissileSpeed, missile.Speed + MissileBoost * seconds);
+                pitch = dives ? (float)(Math.Atan2(missile.Y - Surface, distance) * 180 / Math.PI)
+                    : Math.Max(-MissileClimb, Math.Min(MissileClimb, (missile.Y - MissileHeight) * MissileClimb));
+                missile.Heading = Turn(missile.Heading, Bearing(missile.X, missile.Z, aimX, aimZ), MissileTurn * seconds);
+                missile.Flags = dives ? WeaponFlags.Searching : WeaponFlags.None;
+                if (dives && target.Y > Surface - 0.1f)
+                {
+                    aimX = target.X;
+                    aimZ = target.Z;
+                }
+            }
+            missile.Pitch = pitch;
+            double course = missile.Heading * Math.PI / 180;
+            double slope = pitch * Math.PI / 180;
+            float step = missile.Speed * seconds;
+            missile.X = Limit(missile.X + step * (float)(Math.Cos(slope) * Math.Sin(course)));
+            missile.Z = Limit(missile.Z + step * (float)(Math.Cos(slope) * Math.Cos(course)));
+            missile.Y -= step * (float)Math.Sin(slope);
+            missileRuns = !flies || missile.Y > Surface; // Otherwise it fell into the sea.
         }
 
         private void ReportDamage()

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace CWMultiplayer.Game
 {
     /// <summary>
-    /// Torpedoes, decoys and noisemakers of both players and of the enemies they fight together. A weapon is
+    /// Torpedoes, missiles, decoys and noisemakers of both players and of the enemies they fight together. A weapon is
     /// steered by the game that fired it. The other game shows a copy that follows it, and lets the copy hit
     /// the subs of that game with the game's own damage code.
     /// </summary>
@@ -16,17 +16,25 @@ namespace CWMultiplayer.Game
     {
         private const float ArmSeconds = 5f;       // The game also keeps a new torpedo harmless this long.
         private const float MaxGuessSeconds = 1f;  // How long to keep a copy running without news.
+        private const float KeepSeconds = 2f;       // For news about a hit by a weapon that is already gone here.
         private const float JumpDistance = 3f;
+        private const float JumpSeconds = 0.5f;     // A fast missile may be further off than JumpDistance.
+        private const float SurfaceHeight = 1000f;
         private const float DroppedNearby = 3f;
+        private const float JustUnder = 0.1f;       // About 20 feet.
         private const int MaxNoisemakers = 40;
         private const float PlaceSeconds = 0.2f;   // So that a hostile friend cannot stall this game with new weapons.
 
         private static readonly MethodInfo Ping = AccessTools.Method(typeof(Torpedo), "TorpedoActivePing", null, null);
+        private static readonly MethodInfo Booster = AccessTools.Method(typeof(Torpedo), "ReleaseBooster", null, null);
 
         private sealed class Mine
         {
             public ushort Id;
             public Torpedo Weapon;
+            public string Name;
+            public bool ByEnemy;
+            public float LastSeen;
         }
 
         private sealed class Copy
@@ -37,6 +45,7 @@ namespace CWMultiplayer.Game
             public float NextPing;
             public bool Struck;
             public bool Homed;
+            public bool Lost; // A missile that its owner's game has ended. It flies on for a moment.
         }
 
         private static readonly List<Mine> Own = new List<Mine>();
@@ -57,23 +66,36 @@ namespace CWMultiplayer.Game
         /// <summary>The weapons in the water that this game steers, as the other game needs to know them.</summary>
         internal static WeaponState[] Read(Vessel player, Transform friend)
         {
-            Own.RemoveAll(mine => mine.Weapon == null);
+            float now = Time.realtimeSinceStartup;
+            Own.RemoveAll(known => (known.Weapon == null || known.Weapon.destroyMe) && now - known.LastSeen > KeepSeconds);
             List<WeaponState> list = new List<WeaponState>();
             foreach (Torpedo weapon in Sensors.torpedoObjects)
             {
-                if (weapon == null || weapon.destroyMe || weapon.isAirborne
-                    || weapon.vesselFiredFrom != player && !EnemySubs.Any || IsCopy(weapon)
-                    || !IsShared(weapon.databaseweapondata) || list.Count == WeaponState.MaxPerMessage)
+                // A torpedo that a missile or aircraft dropped counts from the moment it is in the water.
+                if (weapon == null || weapon.destroyMe || !IsShared(weapon.databaseweapondata)
+                    || weapon.isAirborne && !weapon.databaseweapondata.isMissile
+                    || weapon.vesselFiredFrom != player && !EnemySubs.Any || IsCopy(weapon))
                 {
                     continue;
                 }
                 Mine mine = Own.Find(known => known.Weapon == weapon);
                 if (mine == null)
                 {
-                    mine = new Mine { Id = nextId++, Weapon = weapon };
+                    if (Own.Count == WeaponState.MaxPerMessage)
+                    {
+                        continue; // It waits, because dropping one that the friend knows would end that one.
+                    }
+                    mine = new Mine
+                    {
+                        Id = nextId++,
+                        Weapon = weapon,
+                        Name = weapon.databaseweapondata.isMissile ? "missile" : "torpedo",
+                        ByEnemy = weapon.vesselFiredFrom != player,
+                    };
                     Own.Add(mine);
                     Note(weapon.vesselFiredFrom == player ? "you fired" : "enemy fired", weapon, mine.Id);
                 }
+                mine.LastSeen = now;
                 Vector3 position = weapon.transform.position;
                 Vector3 angles = weapon.transform.eulerAngles;
                 list.Add(new WeaponState
@@ -81,11 +103,11 @@ namespace CWMultiplayer.Game
                     Id = mine.Id,
                     Type = (ushort)weapon.databaseweapondata.weaponID,
                     X = Mathf.Clamp(position.x, -5000f, 5000f),
-                    Y = Mathf.Clamp(position.y, 900f, 1001f),
+                    Y = Mathf.Clamp(position.y, WeaponState.Lowest, WeaponState.Highest),
                     Z = Mathf.Clamp(position.z, -5000f, 5000f),
                     Pitch = angles.x,
                     Heading = angles.y,
-                    Speed = Mathf.Clamp(weapon.actualCurrentSpeed, 0f, 5f),
+                    Speed = Mathf.Clamp(weapon.actualCurrentSpeed, 0f, WeaponState.Fastest),
                     Flags = (weapon.sensorsActive ? WeaponFlags.Searching : WeaponFlags.None)
                         | (weapon.targetTransform == friend && friend != null ? WeaponFlags.Homing : WeaponFlags.None)
                         | (weapon.passiveHoming ? WeaponFlags.Passive : WeaponFlags.None)
@@ -96,16 +118,23 @@ namespace CWMultiplayer.Game
         }
 
         /// <summary>The other game says that one of our weapons ended there.</summary>
-        internal static bool EndOwn(ushort id, out bool byEnemy)
+        internal static bool EndOwn(ushort id, bool hit, out bool byEnemy, out string what)
         {
             byEnemy = false;
+            what = null;
             Mine mine = Own.Find(known => known.Id == id);
-            if (mine == null || mine.Weapon == null)
+            if (mine == null)
             {
                 return false;
             }
-            mine.Weapon.destroyMe = true;
-            byEnemy = mine.Weapon.vesselFiredFrom != RemoteSub.Player;
+            Own.Remove(mine);
+            if (mine.Weapon != null)
+            {
+                mine.Weapon.missileHit |= hit; // Shows the game's explosion instead of a splash.
+                mine.Weapon.destroyMe = true;
+            }
+            what = mine.Name;
+            byEnemy = mine.ByEnemy;
             return true;
         }
 
@@ -149,10 +178,19 @@ namespace CWMultiplayer.Game
             {
                 if (!Array.Exists(list, state => state.Id == id))
                 {
-                    if (Copies[id].Weapon != null)
+                    Copy copy = Copies[id];
+                    bool here = copy.Weapon != null && !copy.Weapon.destroyMe;
+                    if (here && copy.Weapon.databaseweapondata.isMissile && now > 0f && now - copy.Received < MaxGuessSeconds)
                     {
-                        Note("friend's weapon ended in their game", Copies[id].Weapon, id);
-                        Copies[id].Weapon.destroyMe = true;
+                        // In its owner's game it passed through this sub into the sea. Here it is a little behind,
+                        // and only this game decides whether it hits.
+                        copy.Lost = true;
+                        continue;
+                    }
+                    if (copy.Weapon != null)
+                    {
+                        Note("friend's weapon ended in their game", copy.Weapon, id);
+                        copy.Weapon.destroyMe = true;
                     }
                     Copies.Remove(id);
                 }
@@ -201,21 +239,27 @@ namespace CWMultiplayer.Game
 
         /// <summary>
         /// Stands in for the game's own torpedo step. Returns false when the game should do it after all:
-        /// for ordinary torpedoes, and for a copy that is about to explode.
+        /// for ordinary torpedoes, for a copy that is about to explode, and for a missile that was shot down here.
         /// </summary>
         internal static bool Step(Torpedo weapon, float now, float seconds)
         {
             Copy copy = Find(weapon);
-            if (copy == null || weapon.destroyMe)
+            if (copy == null || weapon.destroyMe || weapon.shotDown)
             {
                 return false;
             }
             WeaponState state = copy.State;
             Quaternion facing = Quaternion.Euler(state.Pitch, state.Heading, 0f);
-            Vector3 goal = new Vector3(state.X, state.Y, state.Z)
-                + facing * Vector3.forward * state.Speed * Mathf.Min(now - copy.Received, MaxGuessSeconds);
+            Vector3 velocity = facing * Vector3.forward * state.Speed;
+            float age = now - copy.Received;
+            Vector3 goal = new Vector3(state.X, state.Y, state.Z) + velocity * Mathf.Min(age, MaxGuessSeconds);
             Transform place = weapon.transform;
-            float share = Vector3.Distance(place.position, goal) < JumpDistance ? 1f - Mathf.Exp(-8f * seconds) : 1f;
+            bool near = Vector3.Distance(place.position, goal) < Mathf.Max(JumpDistance, state.Speed * JumpSeconds);
+            float share = near ? 1f - Mathf.Exp(-8f * seconds) : 1f;
+            if (age < MaxGuessSeconds)
+            {
+                place.position += velocity * seconds; // Otherwise a missile would trail far behind its goal.
+            }
             place.position = Vector3.Lerp(place.position, goal, share);
             place.rotation = Quaternion.Slerp(place.rotation, facing, share);
             weapon.actualCurrentSpeed = state.Speed;
@@ -225,8 +269,51 @@ namespace CWMultiplayer.Game
             {
                 weapon.boxcollider.enabled = true;
             }
-            Announce(copy, weapon, now);
+            if (weapon.databaseweapondata.isMissile)
+            {
+                weapon.destroyMe |= copy.Lost && place.position.y < SurfaceHeight;
+                Fly(copy, weapon);
+            }
+            else
+            {
+                Announce(copy, weapon, now);
+            }
             return true;
+        }
+
+        /// <summary>What the game's own missile step shows on the way: leaving the water, and dropping the booster.</summary>
+        private static void Fly(Copy copy, Torpedo missile)
+        {
+            missile.sensorsActive = (copy.State.Flags & WeaponFlags.Searching) != 0;
+            missile.targetTransform = (copy.State.Flags & WeaponFlags.Homing) != 0 ? RemoteSub.Player.transform : null;
+            if (!missile.isAirborne && missile.transform.position.y > SurfaceHeight)
+            {
+                missile.isAirborne = true;
+                missile.timer = 0f; // The game also counts from here.
+                Splash(missile.transform.position);
+                if (missile.missileTrail != null)
+                {
+                    missile.missileTrail.gameObject.SetActive(true);
+                    missile.missileTrail.Play();
+                }
+                if (missile.launchAudioSource != null)
+                {
+                    missile.launchAudioSource.enabled = true;
+                    missile.launchAudioSource.Play();
+                }
+            }
+            float burns = missile.databaseweapondata.boosterReleasedAfterSeconds;
+            if (missile.isAirborne && !missile.boosterReleased && burns > 0f && missile.timer > burns && Booster != null)
+            {
+                missile.boosterReleased = true;
+                Booster.Invoke(missile, null);
+            }
+        }
+
+        private static void Splash(Vector3 position)
+        {
+            position.y = SurfaceHeight;
+            ObjectPoolManager.CreatePooled(UIFunctions.globaluifunctions.database.splashes[0], position, Quaternion.identity);
         }
 
         /// <summary>A noisemaker or knuckle appeared. Returns true if the friend's game has to be told.</summary>
@@ -285,19 +372,45 @@ namespace CWMultiplayer.Game
             Log.Info("friend dropped " + (data.isKnuckle ? "a knuckle" : "a noisemaker"));
         }
 
-        /// <summary>What the simulated friend should fire: the kind its sub carries, or -1.</summary>
-        internal static int TorpedoFor(Vessel sub)
+        /// <summary>What the simulated friend should use: the kinds its sub carries.</summary>
+        internal static Arsenal ArsenalOf(Vessel sub)
         {
-            int[] types = sub == null ? null : sub.databaseshipdata.torpedoIDs;
-            DatabaseWeaponData[] known = UIFunctions.globaluifunctions.database.databaseweapondata;
-            foreach (int type in types ?? new int[0])
+            Arsenal arsenal = new Arsenal { Torpedo = -1, Noisemaker = -1, Missile = -1, Dropped = -1 };
+            if (sub == null)
             {
-                if (type >= 0 && type < known.Length && known[type].weaponType == "TORPEDO")
+                return arsenal;
+            }
+            arsenal.Noisemaker = sub.databaseshipdata.noiseMakerID;
+            DatabaseWeaponData[] known = UIFunctions.globaluifunctions.database.databaseweapondata;
+            List<int> types = new List<int>(sub.databaseshipdata.torpedoIDs ?? new int[0]);
+            types.AddRange(sub.databaseshipdata.vlsTorpedoIDs ?? new int[0]);
+            foreach (int type in types)
+            {
+                DatabaseWeaponData data = type >= 0 && type < known.Length ? known[type] : null;
+                if (data == null)
                 {
-                    return type;
+                    continue;
+                }
+                if (data.weaponType == "TORPEDO" && arsenal.Torpedo < 0)
+                {
+                    arsenal.Torpedo = type;
+                }
+                // One that drops a torpedo is better, because the others cannot hit a sub under water.
+                if (data.isMissile && !data.landAttack && (arsenal.Missile < 0 || arsenal.Dropped < 0 && data.hasPayload))
+                {
+                    arsenal.Missile = type;
+                    arsenal.Dropped = data.hasPayload ? DroppedBy(data) : -1;
                 }
             }
-            return -1;
+            return arsenal;
+        }
+
+        /// <summary>The torpedo that a missile carries. DotMod uses another name for the number.</summary>
+        private static int DroppedBy(DatabaseWeaponData missile)
+        {
+            Traverse owner = Traverse.Create(missile);
+            Traverse field = owner.Field("missilePayload");
+            return (int)(field.FieldExists() ? field.GetValue() : owner.Property("weaponPayload").GetValue());
         }
 
         private static SensorManager Sensors
@@ -307,7 +420,7 @@ namespace CWMultiplayer.Game
 
         private static bool IsShared(DatabaseWeaponData data)
         {
-            return data != null && !data.isMissile && (data.weaponType == "TORPEDO" || data.weaponType == "DECOY");
+            return data != null && (data.isMissile || data.weaponType == "TORPEDO" || data.weaponType == "DECOY");
         }
 
         /// <summary>Looked up by name, because it is a field in the plain game and a property in DotMod.</summary>
@@ -376,10 +489,17 @@ namespace CWMultiplayer.Game
             weapon.onWire = false;
             weapon.passiveHoming = (state.Flags & WeaponFlags.Passive) != 0;
             Sensors.AddTorpedoToArray(weapon);
-            weapon.tacMapTorpedoIcon.contactText.gameObject.SetActive(false);
+            if (weapon.tacMapTorpedoIcon != null) // Missiles have none in the plain game.
+            {
+                weapon.tacMapTorpedoIcon.contactText.gameObject.SetActive(false);
+            }
             if (weapon.parachuteTransform != null)
             {
                 weapon.parachuteTransform.gameObject.SetActive(false);
+            }
+            if (!data.isMissile && state.Y > SurfaceHeight - JustUnder)
+            {
+                Splash(made.transform.position); // A missile dropped it.
             }
             return weapon;
         }

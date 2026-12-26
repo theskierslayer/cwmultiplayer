@@ -250,8 +250,7 @@ namespace CWMultiplayer.Setup
             }
             string expected;
             bool known = release.CodeFiles.TryGetValue(name, out expected);
-            // Windows drops dots and spaces at the end of a name, so "x.dll." would become a program.
-            if (!known && !Runs.IsMatch(name.TrimEnd('.', ' ')) && name.IndexOf(':') < 0)
+            if (!known && !CanRun(name))
             {
                 return;
             }
@@ -263,6 +262,23 @@ namespace CWMultiplayer.Setup
                         + ". Nothing was changed.");
                 }
             }
+        }
+
+        /// <summary>
+        /// Looks at every part of the path. Windows drops dots and spaces at the end of a name and resolves "." and
+        /// "..", so "x.dll.", "x.dll/." and "x.dll/a/.." would all become a program.
+        /// </summary>
+        private static bool CanRun(string name)
+        {
+            foreach (string part in name.Split('/', '\\'))
+            {
+                string plain = part.TrimEnd('.', ' ');
+                if (plain.Length == 0 || plain.IndexOf(':') >= 0 || Runs.IsMatch(plain))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static ZipArchive OpenZip(Stream zip)

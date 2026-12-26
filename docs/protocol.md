@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 7, used since mod version 0.11.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 8, used since mod version 0.13.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
@@ -90,7 +90,7 @@ The messages of [joining](#joining) are signed but not encrypted, so names and t
 | `State` | 11 | Every 0.1 s in the same mission | The sender's sub |
 | `Ping` | 12 | After 2 s with nothing sent | Nothing |
 | `Leave` | 13 | When the sender leaves the session | Nothing |
-| `Weapons` | 14 | With every `State` | All torpedoes and decoys in the water that the sender's game steers |
+| `Weapons` | 14 | With every `State` | All torpedoes, decoys and missiles that the sender's game steers |
 | `WeaponGone` | 15 | When a weapon of the receiver ends in the sender's game | Weapon ID (2), whether it hit (1) |
 | `Countermeasure` | 16 | When the sender, or an enemy its game commands, drops a noisemaker or leaves a knuckle | Type (2), x, y, z (floats) |
 | `Damage` | 17 | Every 2 s, and at once when sinking | Damage from 0 to 1 (float), whether it is sinking (1) |
@@ -120,12 +120,13 @@ Mission numbers are 1000 plus the number of a single mission, 2000 plus that of 
 |---|---|---|
 | 0-1 | Weapon ID, chosen by its owner | Unique in the message |
 | 2-3 | Type, the game's own weapon number | Checked against the game's list before use |
-| 4-15 | x, y, z | As in `State` |
+| 4-15 | x, y, z | x and z as in `State`, y from 900 to 2000 |
 | 16-23 | Pitch, heading | -360 to 360 |
-| 24-27 | Speed in game units per second | 0 to 5 |
+| 24-27 | Speed in game units per second | 0 to 40 |
 | 28 | Flags: 1 searching, 2 homing on the receiver, 4 passive, 8 fired by a computer enemy | 0 to 15 |
 
-The list is always complete. A weapon that is missing from it has ended.
+The list is always complete. A weapon that is missing from it has ended. A missile's copy may fly on for up to a second, because the
+receiver's game decides whether it hits. A torpedo that a missile drops is a new weapon with its own ID, from the moment it is in the water.
 
 ### Enemies, 5 bytes and 36 for each enemy, at most 8
 

@@ -1,11 +1,14 @@
 #!/bin/sh
-# Usage: installer/build.sh <game Managed folder> <BepInEx_win_x86_5.4.23.2.zip> <steam_api.dll>
+# Usage: installer/build.sh <game Managed folder> <BepInEx_win_x86_5.4.23.2.zip> <steam_api.dll> <.NET Framework zip>
+# The last one is version 1.0.3 of the NuGet package Microsoft.NETFramework.ReferenceAssemblies.net45. Mono's own
+# libraries have methods that Windows lacks, so the installer must not be built against those.
 # Builds the mod and an installer that holds it, with Mono, python3 and unzip. Whether logging is on comes from
 # mod/game/Log.cs, which is what the dev and public branches differ in.
 set -eu
 managed=$1
 bepinex=$2
 steam=$3
+framework=$4
 here=$(cd "$(dirname "$0")" && pwd)
 root=$here/..
 out=$root/build
@@ -14,11 +17,14 @@ files=$out/payload
 # Third-party files are only accepted if they are the ones that were checked.
 printf '%s  %s\n' \
   7dd51193587a86c11a58530aeeb4789b15763cc6cf2c55e71785cef4ef214253 "$bepinex" \
-  df431862608823f54df423428296273e1ca65c9928fa93633b882fe1c3d7d153 "$steam" | sha256sum -c --quiet -
+  df431862608823f54df423428296273e1ca65c9928fa93633b882fe1c3d7d153 "$steam" \
+  23a9f94ea3e2cb88cd8341af75b811c6fb5cb82516fc696e95ed4620279128e3 "$framework" | sha256sum -c --quiet -
 
-rm -rf "$files" "$out/bepinex" "$out/payload.zip"
+rm -rf "$files" "$out/bepinex" "$out/framework" "$out/payload.zip"
 mkdir -p "$files/BepInEx/plugins/CWMultiplayer" "$out/bepinex"
 unzip -q "$bepinex" -d "$out/bepinex"
+unzip -q "$framework" -d "$out/framework"
+lib=$out/framework/build/.NETFramework/v4.5
 sh "$root/mod/build.sh" "$managed" "$out/bepinex/BepInEx/core"
 
 version=$(sed -n 's/.*string Version = "\([0-9.]*\)";.*/\1/p' "$root/mod/game/MultiplayerPlugin.cs")
@@ -54,8 +60,9 @@ with open(os.path.join(out, 'BuildInfo.cs'), 'w') as f:
     f.write('        internal static readonly bool Logging = %s;\n    }\n}\n' % logging)
 PY
 
-mcs -nologo -target:winexe -langversion:6 -out:"$out/$name.exe" -win32res:"$out/manifest.res" \
+mcs -nologo -target:winexe -langversion:6 -nostdlib -noconfig -out:"$out/$name.exe" -win32res:"$out/manifest.res" \
   -resource:"$out/payload.zip",payload.zip \
-  -r:System.Windows.Forms.dll -r:System.Drawing.dll -r:System.IO.Compression.dll \
+  -r:"$lib/mscorlib.dll" -r:"$lib/System.dll" -r:"$lib/System.Core.dll" -r:"$lib/System.IO.Compression.dll" \
+  -r:"$lib/System.Windows.Forms.dll" -r:"$lib/System.Drawing.dll" \
   "$here"/*.cs "$out/BuildInfo.cs"
 echo "built build/$name.exe"

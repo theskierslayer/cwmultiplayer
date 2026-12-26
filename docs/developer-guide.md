@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.12.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.13.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -27,8 +27,8 @@ The two games never run in step, because the game uses random numbers for launch
 | Question | Decided by |
 |---|---|
 | Where a sub is | Its player's game |
-| Where a torpedo is and what it chases | The game of the player who fired it |
-| Whether a torpedo hits, and the damage | The game of the player who is hit |
+| Where a torpedo or missile is and what it chases | The game of the player who fired it |
+| Whether a torpedo or missile hits, and the damage | The game of the player who is hit |
 | Whether a sub sinks | Its player's game |
 | A computer enemy, and what it fires | The game that commands it, see [The campaign](#the-campaign) |
 | Who may join, the map, the conditions, and which game commands which enemy | The host's game |
@@ -212,7 +212,7 @@ stop the rest. The table is in `MultiplayerPlugin.cs`, together with the hooks.
 | `Torpedo.SetTorpedoTargetsList` | after | In a campaign, our torpedoes do not go after the friend |
 | `Compartment.OnTriggerEnter` | instead | Torpedoes pass through subs that the other game moves, a comrade's torpedo does not hurt us, and hits by copies are noted |
 | `Compartment.SinkShip` | after | Log |
-| `Torpedo.FixedUpdate`, `TranslateTorpedoForward` | instead | Copies of the friend's torpedoes follow their owner |
+| `Torpedo.FixedUpdate`, `TranslateTorpedoForward` | instead | Copies of the friend's torpedoes and missiles follow their owner |
 | `SensorManager.InitialiseOceanCharacteristics` | before and after | Both games roll the same sonar conditions in a lobby duel |
 | `SensorManager.AddNoiseMakerToArray` | after | Report our noisemakers and knuckles |
 | `PlayerFunctions.PlayerMessage` | before | Log |
@@ -231,6 +231,8 @@ This is a duel. [The campaign](#the-campaign) differs from step 4 on.
 5. **Fight.** Ten times a second, each game sends its sub and weapons. Damage follows every two seconds. Between positions, the other game keeps the sub and
    its weapons moving for a moment and then smooths out the difference.
 6. **A torpedo hits.** The copy in the target's game hits with the game's own damage code. That game sends `WeaponGone`, and the owner's game removes the real torpedo.
+   A missile works the same way. Its copy may fly on for up to a second after the owner's game has ended it, because it runs a little behind. A torpedo that a missile
+   drops is shared as a new weapon once it is in the water.
 7. **End.** `MatchEnd` shows the first result, leaves the battle and loads the menu. The menu opens the lobby again, since the session goes on.
 
 ## The campaign
@@ -324,16 +326,19 @@ BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without t
 
 ### Build it
 
-You also need `python3`, `unzip` and Mono's Windows Forms: `sudo apt-get install libmono-system-windows-forms4.0-cil libmono-system-drawing4.0-cil`
+You also need `python3` and `unzip`.
 
 ```sh
-installer/build.sh "<game>/ColdWaters_Data/Managed" BepInEx_win_x86_5.4.23.2.zip steam_api.dll
+installer/build.sh "<game>/ColdWaters_Data/Managed" BepInEx_win_x86_5.4.23.2.zip steam_api.dll \
+  microsoft.netframework.referenceassemblies.net45.1.0.3.nupkg
 ```
 
 - The BepInEx zip is the one from BepInEx's GitHub release.
 - `steam_api.dll` is Valve's file (Steamworks SDK 1.57), from the Windows-x86 folder of the `Steamworks.NET-Standalone_20.2.0.zip` release.
+- The last one is version 1.0.3 of the NuGet package `Microsoft.NETFramework.ReferenceAssemblies.net45`. Mono's own libraries have functions that Windows lacks, and an
+  installer built against those can fail there.
 
-The script checks the SHA-256 of both and stops if either is a different file. Use the plain game's `Managed` folder. The result is
+The script checks the SHA-256 of all three and stops if one is a different file. Use the plain game's `Managed` folder. The result is
 `build/CWMultiplayer-Installer-<version>.exe`, with `-dev` at the end if logging is on.
 
 ### Release a version
@@ -347,9 +352,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 
 ## Not finished
 
-- **Missiles** are not shared.
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, and the campaign, alone or together.
-- **The installer has not run on Windows yet.** It passes its tests with Mono on Linux.
-- **Many weapons at once.** Only the first 16 torpedoes and decoys that each game steers are shared.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, and missiles.
+- **The installer** has updated an older version on Windows. Installing DotMod and removing have only run in the tests, with Mono on Linux.
+- **Many weapons at once.** Each game shares at most 16 weapons at a time. A further one waits until another has ended.
 
 The order of work is in the [plan](plan.md#steps).
