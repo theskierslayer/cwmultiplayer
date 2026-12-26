@@ -1,0 +1,64 @@
+# Cold Waters 1v1: feasibility and plan
+
+## Verdict
+
+1v1 looks feasible. The code supports it and the test mod's hooks attach to both the plain game and DotMod.
+It has not been proven in the running game yet. The probe in `mod/probe` is that test.
+
+## What the game looks like inside
+
+Checked against Steam version 1.15g (Unity 5.4.0f3, 32-bit) and DotMod `main` at commit `56571e8`.
+
+| Question | Finding |
+|---|---|
+| Can we add code? | Yes. The game is readable C#, and Cold Waters Expanded already loads through BepInEx 5 (32-bit). |
+| Can a second human sub exist? | The game assumes one player sub, `playervesselsonlevel[0]`. We keep that. Each player is the "player" at home and appears as an enemy vessel with its AI off in the other game. |
+| Can we drive that enemy? | Movement goes through `VesselMovement.MoveVessel` and `TranslateShipForward`. We skip both and set position ourselves. |
+| Will sonar work? | Noise is computed from the vessel's speed, cavitation and damage, so sending those should make detection work normally. |
+| Weapons | Launch, homing and hits use random numbers, so the two games will never match by themselves. The results must be sent, not recomputed. |
+| Time compression | One function, `PlayerFunctions.SetTimeCompression`. Off in the first version. |
+| Mission setup | Weather, sonar layer, spawn points and depth are partly random. The server must send one agreed setup. |
+
+## Compatibility with DotMod and other mods
+
+DotMod replaces the game's `Assembly-CSharp.dll`. If we did that too, only one of the two could be installed.
+We therefore change no game files and attach hooks at run time.
+
+- Some functions differ. `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod, so such calls need a small adapter.
+- Both players must run the same game code and data. The server compares them and refuses a mismatch with a clear message.
+- DotMod's player surface ships and helicopters are out of scope for the first version.
+
+## Who decides what
+
+- Each player's game decides where its own sub is and where its own weapons are.
+- The game of the player being hit decides the hit and damage, then reports it.
+- The server decides who is in the match, the mission setup, start and end. It relays messages after checking them.
+
+## Server
+
+Python, with a setup window (standard library Tk) and packaged as a single Windows `.exe`, so nobody needs to install Python.
+Python is preferred to C++ here because two players sending small messages need no extra speed, and Python rules out most buffer overflows.
+
+The window covers: port, match password, mission, start/stop, connected players and a log.
+
+## Security requirements
+
+Applies to the server and to the mod's network code. Each item gets an automated test.
+
+1. Fixed maximum message size, checked before reading the body. No unbounded queues or logs.
+2. Strict message format with known types only. Never `pickle`, `eval`, or anything that can run received data.
+3. Every number checked for range and for NaN or infinity. Text limited in length and characters, and never used as a file path or command.
+4. Join password checked with a challenge, so it is never sent in the clear. Two players at most.
+5. Per-connection rate limits, handshake timeout and a cap on unauthenticated connections.
+6. Messages authenticated and numbered per match, so they cannot be forged or replayed.
+7. A bad message disconnects its sender. It must never crash the server or the other player's game.
+8. Random-garbage (fuzz) testing of both message readers.
+
+Known limit: each game must know where the other sub is in order to run its sonar. A player with a modified client could read that position. This is suited to playing with people you trust, not to ranked play.
+
+## Steps
+
+1. **Feasibility.** Code study done. Remaining: run the probe in the real game.
+2. **Connect two games.** GUI server, secure handshake, and each player sees the other's sub move in the same mission.
+3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss.
+4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.

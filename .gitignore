@@ -1,0 +1,6 @@
+# Never commit game or third-party binaries
+lib/
+build/
+*.dll
+*.exe
+__pycache__/
