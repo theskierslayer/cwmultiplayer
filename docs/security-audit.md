@@ -36,12 +36,19 @@ The DotMod script was run by hand against a small made-up game folder and downlo
 and removing work. A changed program file, an extra one, a path that leaves the game folder and a linked folder are all refused.
 The .bat files, the download step and Windows PowerShell 5.1 have not been tried.
 
-## Being fixed with the campaign work
+## Two-player campaign, version 0.11.0
 
-These are in files that are being changed there:
+The new messages (enemy reports, battle settings and battle results) were reviewed at commit b9e8ee3. Sizes, list lengths,
+places in lists and numbers are checked before use, and only the host decides which game commands an enemy.
 
-- If the game cannot build a friend's torpedo or noisemaker, the attempt repeats and leaves objects behind.
-- A friend who keeps changing mission can fill the log.
+Fixed there, from this audit:
+
+- If the game cannot build a friend's torpedo or noisemaker, the attempt no longer repeats or leaves objects behind.
+- An error caused by a friend's data closes the session instead of repeating in every frame.
+- A friend who keeps changing mission can no longer fill the log.
+
+Still open, low risk: a host with a modified game can hand enemies back and forth in every message, and each change writes a
+line to the guest's log (`Command` in `mod/probe/EnemySubs.cs`).
 
 ## Known limits
 
