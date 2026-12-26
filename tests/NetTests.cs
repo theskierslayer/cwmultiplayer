@@ -269,20 +269,26 @@ internal static class NetTests
         Action both = () => { host.Update(); guest.Update(); a.Update(host.Guest, true); b.Update(guest, true); };
         b.SetReady(true);
         Check(!b.Mine.Ready, "nothing to be ready for");
-        a.PickMission(2);
-        a.PickSub(3);
-        Check(Until(() => b.Mine.Mission == 2 && guest.PeerLobby.Sub == 3, both), "guest sees the choice");
+        DuelSettings duel = new DuelSettings { Map = 2, Time = 1, Weather = 3, Sea = 4, Layer = 5, Seed = -7 };
+        a.SetUp(duel);
+        a.PickSub(200);
+        Check(Until(() => b.Mine.Duel.Same(duel) && guest.PeerLobby.Sub == 200, both), "guest sees the choice");
         Check(!a.CanStart && !a.Start(), "guest is not ready");
         b.PickSub(1);
         b.SetReady(true);
         Check(Until(() => a.CanStart, both) && host.Guest.PeerLobby.Sub == 1, "guest is ready");
-        a.PickMission(5);
-        Check(!a.CanStart, "ready for another mission");
-        Check(Until(() => b.Mine.Mission == 5, both) && !b.Mine.Ready && b.Mine.Sub == 0, "has to agree again");
+        duel.Weather = 0;
+        a.SetUp(duel);
+        Check(!a.CanStart, "ready for other weather");
+        Check(Until(() => b.Mine.Duel.Same(duel), both) && !b.Mine.Ready && b.Mine.Sub == 1, "has to agree again");
+        b.SetUp(new DuelSettings { Map = 9 });
+        Check(b.Mine.Duel.Same(duel), "a guest cannot change the duel");
         b.SetReady(true);
         Check(Until(() => a.CanStart, both), "ready again");
+        a.PickSub(3);
         Check(a.Start(), "start");
         Check(Until(() => b.TakeStart(), both), "guest starts");
+        Check(guest.PeerLobby.Sub == 3, "with the host's last choice");
         Check(!b.TakeStart(), "only once");
         host.Stop();
 
@@ -290,9 +296,11 @@ internal static class NetTests
         host = Host();
         SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => -1, () => -1);
         a = new Lobby(true);
-        a.PickMission(2);
+        a.SetUp(duel);
+        friend.Sub = 6;
         Check(Until(() => a.CanStart, () => now += 0.1, host.Update, friend.Update, () => a.Update(host.Guest, true)),
             "simulated friend is ready");
+        Check(host.Guest.PeerLobby.Sub == 6, "with the sub it was given");
         host.Guest.SendMission(6);
         Check(Until(() => !a.CanStart, host.Update, friend.Update, () => a.Update(host.Guest, true)), "busy");
         host.Stop();
@@ -304,22 +312,28 @@ internal static class NetTests
         HostedSession host = Host();
         Session guest = Joined(host);
         Lobby b = new Lobby(false);
-        host.Guest.SendLobby(new LobbyState { Mission = 2 });
-        host.Guest.SendStart(2);
-        host.Guest.SendLobby(new LobbyState { Mission = 3 });
-        Check(Until(() => guest.PeerLobby.Mission == 3, guest.Update), "arrives");
+        LobbyState two = new LobbyState { Duel = new DuelSettings { Map = 2 } };
+        LobbyState three = new LobbyState { Duel = new DuelSettings { Map = 3 } };
+        host.Guest.SendLobby(two);
+        host.Guest.SendStart();
+        host.Guest.SendLobby(three);
+        Check(Until(() => guest.PeerLobby.Duel.Map == 3, guest.Update), "arrives");
         b.Update(guest, true);
         Check(!b.TakeStart(), "not ready");
         b.SetReady(true);
-        host.Guest.SendStart(2);
-        host.Guest.SendLobby(new LobbyState { Mission = 3, Sub = 1 });
+        host.Guest.SendLobby(two);
+        host.Guest.SendStart();
+        three.Sub = 1;
+        host.Guest.SendLobby(three);
         Check(Until(() => guest.PeerLobby.Sub == 1, guest.Update), "arrives");
-        Check(!b.TakeStart(), "another mission than agreed");
-        guest.SendStart(3);
+        Check(!b.TakeStart(), "another duel than agreed");
+        guest.SendStart();
         Check(Until(() => host.Guest == null, host.Update) && Log.Exists(l => l.Contains("unexpected start")), "guest start");
         host.Stop();
-        Refused(() => LobbyState.Unpack(new byte[3]));
-        Refused(() => LobbyState.Unpack(new byte[] { 1, 0, 0, 2 }));
+        Refused(() => LobbyState.Unpack(new byte[LobbyState.Size - 1]));
+        byte[] bad = new byte[LobbyState.Size];
+        bad[LobbyState.Size - 1] = 2;
+        Refused(() => LobbyState.Unpack(bad));
     }
 
     private static void BadCombat()

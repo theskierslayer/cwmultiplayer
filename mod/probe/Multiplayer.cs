@@ -15,6 +15,7 @@ namespace CWMultiplayer.Probe
         private const float DamageSeconds = 2f;
         private const int SingleMissions = 1000;
         private const int Training = 2000;
+        private const int CustomDuels = 3000;
 
         private readonly Action<string> report;
         private readonly SteamFriends steam;
@@ -29,6 +30,7 @@ namespace CWMultiplayer.Probe
         private Session announcedTo;
         private Lobby lobby = new Lobby(true);
         private bool wasBackground;
+        private bool startPressed;
         private int mission;
         private int warnedMission;
         private float nextSend;
@@ -62,6 +64,12 @@ namespace CWMultiplayer.Probe
         internal bool Joining { get { return joined != null; } }
 
         internal bool Simulating { get { return simulated != null; } }
+
+        /// <summary>The simulated friend's sub, which the host picks for it.</summary>
+        internal void PickSimulatedSub(int sub)
+        {
+            simulated.Sub = sub;
+        }
 
         internal bool SteamReady { get { return steam.Ready; } }
 
@@ -147,6 +155,7 @@ namespace CWMultiplayer.Probe
                 simulated = new SimulatedFriend(hosted.Port, secret, me, Clock,
                     () => SharedWeapons.TorpedoFor(RemoteSub.Body),
                     () => RemoteSub.Body == null ? -1 : RemoteSub.Body.databaseshipdata.noiseMakerID);
+                simulated.Sub = Duels.DefaultSub(false);
             }
         }
 
@@ -194,7 +203,8 @@ namespace CWMultiplayer.Probe
 
         internal void MissionLoaded()
         {
-            mission = CurrentMission();
+            mission = Duels.Loading != 0 ? CustomDuels + Duels.Loading : CurrentMission();
+            Duels.Loaded();
             warnedMission = 0;
             announcedTo = null;
             reportedSinking = false;
@@ -266,36 +276,38 @@ namespace CWMultiplayer.Probe
         {
             Session friend = Friend;
             lobby.Update(friend, PageOpen);
-            if (friend != null && hosted != null && lobby.Mine.Mission == 0 && PageOpen && Missions.All.Count > 0)
+            if (friend != null && hosted != null && lobby.Mine.Duel.Map == 0 && PageOpen)
             {
-                lobby.PickMission(Missions.All[0].Number);
+                lobby.SetUp(Duels.Default());
+                lobby.PickSub(Duels.DefaultSub(true));
             }
-            if (lobby.TakeStart())
+            bool start = startPressed && lobby.Start();
+            startPressed = false;
+            if (start || lobby.TakeStart())
             {
                 Load();
             }
         }
 
-        /// <summary>The host's start button.</summary>
+        /// <summary>The host's start button. Acted on in Update, because loading changes the menus.</summary>
         internal void StartGame()
         {
-            if (lobby.Start())
-            {
-                Load();
-            }
+            startPressed = true;
         }
 
         private void Load()
         {
-            Missions.Entry chosen = Missions.Find(lobby.Mine.Mission);
-            if (chosen == null)
+            LobbyState mine = lobby.Mine;
+            if (!Duels.IsKnown(mine.Duel))
             {
-                report("Your game does not have the mission the host picked.");
+                report("Your game does not have the map the host picked.");
                 return;
             }
+            int friendSub = Friend.PeerLobby.Sub;
             PageOpen = false;
-            report("Starting " + chosen.Name + ".");
-            Missions.Start(chosen, lobby.Mine.Sub);
+            report("Starting: " + Duels.SubAt(mine.Sub).Name + " against " + Duels.SubAt(friendSub).Name + ", "
+                + Duels.Find(mine.Duel).Name + ".");
+            Duels.Start(mine.Duel, mine.Sub, friendSub);
         }
 
         /// <summary>Moves the friend's sub. Runs with the game's own movement.</summary>
@@ -436,6 +448,7 @@ namespace CWMultiplayer.Probe
             LeaveSession(); // But not the Steam lobby, which is where this link may come from.
             joined = new Session(link, false, key, me, Clock);
             lobby = new Lobby(false);
+            lobby.PickSub(Duels.DefaultSub(false));
             Begin();
             report("Connecting to the host");
         }

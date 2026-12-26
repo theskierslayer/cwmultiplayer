@@ -9,10 +9,9 @@ using UnityEngine;
 namespace CWMultiplayer.Probe
 {
     /// <summary>
-    /// Early test version: two players can meet in a session and fight in the same mission. Each still
-    /// rolls its own weather and sonar conditions, and sees the friend as the mission's enemy sub class.
+    /// Early test version: two players can meet in a session and fight in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.6.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.7.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -122,6 +121,8 @@ namespace CWMultiplayer.Probe
             new[] { "Compartment", "OnTriggerEnter", "DecideHit", "prefix" },
             new[] { "Torpedo", "FixedUpdate", "StepCopy", "prefix" },
             new[] { "Torpedo", "TranslateTorpedoForward", "SkipForCopy", "prefix" },
+            new[] { "SensorManager", "InitialiseOceanCharacteristics", "BeforeOcean", "prefix" },
+            new[] { "SensorManager", "InitialiseOceanCharacteristics", "AfterOcean", "postfix" },
             new[] { "PlayerFunctions", "PlayerMessage", "GameMessage", "prefix" },
             new[] { "SensorManager", "AddNoiseMakerToArray", "CountermeasureMade", "postfix" },
         };
@@ -220,6 +221,16 @@ namespace CWMultiplayer.Probe
         private static void CountermeasureMade(Noisemaker objectToAdd)
         {
             ProbePlugin.Match.CountermeasureMade(objectToAdd);
+        }
+
+        private static void BeforeOcean()
+        {
+            Duels.BeforeOcean();
+        }
+
+        private static void AfterOcean()
+        {
+            Duels.AfterOcean();
         }
 
         /// <summary>Copies the game's own message log, which has the torpedo warnings, into ours.</summary>

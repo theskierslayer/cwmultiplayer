@@ -40,7 +40,7 @@ namespace CWMultiplayer.Net
         private readonly List<ushort> resolved = new List<ushort>(); // Weapons that already hit it.
         private int mission;
         private int stateCount;
-        private int offered;
+        private DuelSettings offered;
         private double offeredAt;
         private double lastStep;
         private double patrol;
@@ -53,6 +53,9 @@ namespace CWMultiplayer.Net
         private bool torpedoRuns;
         private double torpedoAge;
         private double fooledUntil;
+
+        /// <summary>The sub it takes into the duel. It has no wish of its own.</summary>
+        public int Sub { get { return lobby.Mine.Sub; } set { lobby.PickSub(value); } }
 
         public bool Active { get { return !session.Closed; } }
 
@@ -130,9 +133,9 @@ namespace CWMultiplayer.Net
         private void WaitInLobby(double now)
         {
             lobby.Update(session, session.PeerMission == 0);
-            if (lobby.Mine.Mission != offered)
+            if (!lobby.Mine.Duel.Same(offered))
             {
-                offered = lobby.Mine.Mission;
+                offered = lobby.Mine.Duel;
                 offeredAt = now;
             }
             lobby.SetReady(now - offeredAt >= ReadySeconds);

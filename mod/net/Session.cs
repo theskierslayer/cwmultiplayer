@@ -29,7 +29,8 @@ namespace CWMultiplayer.Net
         private readonly byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
         private readonly double started;
         private readonly Queue<CombatEvent> events = new Queue<CombatEvent>();
-        private int startRequest;
+        private bool startAsked;
+        private DuelSettings startedDuel;
         private byte[] otherNonce;
         private Channel channel;
         private double lastReceived;
@@ -132,18 +133,19 @@ namespace CWMultiplayer.Net
             Send(Kind.Lobby, state.Pack());
         }
 
-        /// <summary>For the host only: tells the guest's game to load the mission.</summary>
-        public void SendStart(int mission)
+        /// <summary>For the host only: tells the guest's game to load the duel sent last.</summary>
+        public void SendStart()
         {
-            Send(Kind.Start, BitConverter.GetBytes((ushort)mission));
+            Send(Kind.Start, new byte[0]);
         }
 
-        /// <summary>For the guest: whether the host started a mission since the last call.</summary>
-        public bool TryTakeStart(out int mission)
+        /// <summary>For the guest: whether the host started a duel since the last call, and which.</summary>
+        public bool TryTakeStart(out DuelSettings duel)
         {
-            mission = startRequest;
-            startRequest = 0;
-            return mission != 0;
+            duel = startedDuel;
+            bool asked = startAsked;
+            startAsked = false;
+            return asked;
         }
 
         public void SendState(SubState state)
@@ -332,11 +334,12 @@ namespace CWMultiplayer.Net
                     PeerLobby = LobbyState.Unpack(body);
                     break;
                 case Kind.Start:
-                    if (isHost || body.Length != 2)
+                    if (isHost || body.Length != 0)
                     {
                         throw new ProtocolException("unexpected start message");
                     }
-                    startRequest = BitConverter.ToUInt16(body, 0);
+                    startAsked = true;
+                    startedDuel = PeerLobby.Duel;
                     break;
                 case Kind.Ping:
                     break;

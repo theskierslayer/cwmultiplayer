@@ -1,7 +1,7 @@
 # cwmultiplayer
 
 Multiplayer for Cold Waters. Early stage: two games can connect and fight one against one. Torpedoes, noisemakers, active sonar and
-damage are shared; missiles, weather and the friend's own sub class are not yet.
+damage are shared, and a lobby sets up the map, weather and subs. Missiles are not shared yet.
 
 - [Feasibility and plan](docs/plan.md)
 - `mod/probe`: the mod itself, still an early test version: menu page, Steam, and the friend's sub in your mission

@@ -96,7 +96,7 @@ namespace CWMultiplayer.Net
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 3;
+        public const ushort Version = 4;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;
