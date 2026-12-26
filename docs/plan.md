@@ -99,4 +99,4 @@ Known limit: each game must know where the other sub is in order to run its sona
    game, so each enemy is commanded by one of the two games, which the host decides, and the other game shows it as a
    puppet. Still to prove in the game.
 4. **Easy install.** `installer` builds one program that finds the Steam folder, adds the mod, offers DotMod, and can remove everything.
-   Tested outside Windows only; still to prove on a real PC.
+   Installing over an older version worked on a real PC with 0.12.2. Installing DotMod and removing are tested outside Windows only.
