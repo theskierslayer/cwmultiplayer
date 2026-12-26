@@ -721,9 +721,8 @@ namespace CWMultiplayer.Game
                     SharedWeapons.PlaceCountermeasure(e);
                     break;
                 case Kind.Marker:
-                    if (withFriend)
+                    if (withFriend && MapMarkers.Receive(e))
                     {
-                        MapMarkers.Receive(e);
                         Log.Info("friend marked the map: " + e.Idea + ", enemy " + e.Enemy);
                     }
                     break;

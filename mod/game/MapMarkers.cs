@@ -14,6 +14,7 @@ namespace CWMultiplayer.Game
         private const float ShownSeconds = 180f;
         private const float NewsSeconds = 20f;
         private const float SnapPixels = 30f;
+        private const float QuietSeconds = 1f; // So that a friend who sends markers all the time cannot fill the log.
 
         private static readonly string[] Texts = { "go here", "attack this", "watch out" };
 
@@ -34,11 +35,13 @@ namespace CWMultiplayer.Game
             latest = -1;
         }
 
-        /// <summary>Takes in a marker from the friend.</summary>
-        internal static void Receive(CombatEvent marker)
+        /// <summary>Takes in a marker from the friend. Returns false when one of its kind came just before.</summary>
+        internal static bool Receive(CombatEvent marker)
         {
             latest = (int)marker.Idea;
+            bool news = Theirs[latest].Until - ShownSeconds + QuietSeconds < Time.realtimeSinceStartup;
             Put(Theirs, marker);
+            return news;
         }
 
         /// <summary>Returns true when the player has just placed a marker.</summary>
