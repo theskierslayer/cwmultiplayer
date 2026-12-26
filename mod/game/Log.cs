@@ -9,7 +9,7 @@ namespace CWMultiplayer.Game
     /// </summary>
     internal static class Log
     {
-        internal static readonly bool On = true;
+        internal static readonly bool On = false;
 
         internal static ManualLogSource Target;
 
