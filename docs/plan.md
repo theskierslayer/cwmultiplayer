@@ -88,6 +88,8 @@ Known limit: each game must know where the other sub is in order to run its sona
 ## Steps
 
 1. **Feasibility.** Done.
-2. **Connect two games.** Hosting, joining, Steam invites and sub movement are built. Still to prove in the game, first with the simulated friend and then with a real one.
-3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss. Also one shared weather, sonar layer and sub class.
+2. **Connect two games.** Hosting, joining, Steam invites and sub movement are built. Proven in the game with the simulated friend; still to prove with a real one.
+3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss are built and
+   pass the tests outside the game; still to prove in the game. Next: missiles, one shared weather and sonar layer, and
+   the friend's own sub class.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.

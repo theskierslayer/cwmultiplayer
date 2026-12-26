@@ -14,7 +14,7 @@ namespace CWMultiplayer.Net
     public enum Kind : byte
     {
         Hello = 1, Challenge, Join, Welcome, Reject,
-        Mission = 10, State, Ping, Leave,
+        Mission = 10, State, Ping, Leave, Weapons, WeaponGone, Countermeasure, Damage,
     }
 
     public enum Refusal : byte
@@ -49,6 +49,7 @@ namespace CWMultiplayer.Net
         public float X, Y, Z, Pitch, Heading, Roll, Speed;
         public sbyte Telegraph;
         public bool Cavitating;
+        public bool Pinging; // active sonar
 
         public byte[] Pack()
         {
@@ -61,7 +62,7 @@ namespace CWMultiplayer.Net
                     w.Write(value);
                 }
                 w.Write(Telegraph);
-                w.Write(Cavitating);
+                w.Write((byte)((Cavitating ? 1 : 0) | (Pinging ? 2 : 0)));
                 return stream.ToArray();
             }
         }
@@ -74,38 +75,28 @@ namespace CWMultiplayer.Net
             }
             SubState s = new SubState();
             s.TimeMs = BitConverter.ToUInt32(body, 0);
-            s.X = Number(body, 4, -5000f, 5000f);
-            s.Y = Number(body, 8, 900f, 1001f);
-            s.Z = Number(body, 12, -5000f, 5000f);
-            s.Pitch = Number(body, 16, -360f, 360f);
-            s.Heading = Number(body, 20, -360f, 360f);
-            s.Roll = Number(body, 24, -360f, 360f);
-            s.Speed = Number(body, 28, -3f, 7f);
+            s.X = Wire.Number(body, 4, -5000f, 5000f);
+            s.Y = Wire.Number(body, 8, 900f, 1001f);
+            s.Z = Wire.Number(body, 12, -5000f, 5000f);
+            s.Pitch = Wire.Number(body, 16, -360f, 360f);
+            s.Heading = Wire.Number(body, 20, -360f, 360f);
+            s.Roll = Wire.Number(body, 24, -360f, 360f);
+            s.Speed = Wire.Number(body, 28, -3f, 7f);
             s.Telegraph = (sbyte)body[32];
-            if (s.Telegraph < -1 || s.Telegraph > 10 || body[33] > 1)
+            if (s.Telegraph < -1 || s.Telegraph > 10 || body[33] > 3)
             {
                 throw new ProtocolException("position message has a value out of range");
             }
-            s.Cavitating = body[33] == 1;
+            s.Cavitating = (body[33] & 1) != 0;
+            s.Pinging = (body[33] & 2) != 0;
             return s;
-        }
-
-        private static float Number(byte[] body, int at, float low, float high)
-        {
-            float value = BitConverter.ToSingle(body, at);
-            // Written so that NaN, which fails every comparison, is refused too.
-            if (!(value >= low && value <= high))
-            {
-                throw new ProtocolException("position message has a value out of range");
-            }
-            return value;
         }
     }
 
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 1;
+        public const ushort Version = 2;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;
@@ -235,6 +226,27 @@ namespace CWMultiplayer.Net
                 name.Append((char)signed[i]);
             }
             return new Identity(name.ToString(), Slice(signed, 0, 16), Slice(signed, 16, 32));
+        }
+
+        /// <summary>Reads a number that must lie between the limits.</summary>
+        public static float Number(byte[] body, int at, float low, float high)
+        {
+            float value = BitConverter.ToSingle(body, at);
+            // Written so that NaN, which fails every comparison, is refused too.
+            if (!(value >= low && value <= high))
+            {
+                throw new ProtocolException("a value is out of range");
+            }
+            return value;
+        }
+
+        public static bool YesNo(byte[] body, int at)
+        {
+            if (body[at] > 1)
+            {
+                throw new ProtocolException("a yes or no value is neither");
+            }
+            return body[at] == 1;
         }
 
         /// <summary>Leaves only characters that cannot act as markup, a path or a line break.</summary>

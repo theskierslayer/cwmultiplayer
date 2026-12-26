@@ -27,7 +27,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             FileHash, RouterOpens, RouterProblems, PublicAddresses,
         })
@@ -140,7 +140,8 @@ internal static class NetTests
     private static void SimulatedFriendSails()
     {
         HostedSession host = Host();
-        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now);
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now,
+            () => -1, () => -1);
         Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
         host.Guest.SendMission(6);
         host.Guest.SendState(Somewhere());
@@ -167,6 +168,131 @@ internal static class NetTests
         friend.Stop();
         Check(Until(() => host.Guest == null, host.Update), "leaves");
         host.Stop();
+    }
+
+    private static void SimulatedFriendFights()
+    {
+        HostedSession host = Host();
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => 7, () => 2);
+        Check(Until(() => host.Guest != null, host.Update, friend.Update), "should join");
+        SubState me = Somewhere();
+        WeaponState shot = new WeaponState { Id = 1, Type = 5, Flags = WeaponFlags.Searching, Speed = 0.4f };
+        host.Guest.SendMission(6);
+        host.Guest.SendState(me);
+        bool torpedoSeen = false, warned = false, struck = false, noisemaker = false, sunk = false;
+        int hits = 0;
+        // It fires at us; we let its torpedo arrive. Then we put two of ours on top of it.
+        Action[] steps = { () => now += 0.1, friend.Update, host.Update, () =>
+        {
+            Session peer = host.Guest;
+            peer.SendState(me);
+            foreach (WeaponState weapon in peer.PeerWeapons)
+            {
+                Check(weapon.Type == 7, "torpedo type");
+                torpedoSeen = true;
+                warned |= (weapon.Flags & WeaponFlags.Homing) != 0;
+                double distance = Math.Sqrt(Math.Pow(weapon.X - me.X, 2) + Math.Pow(weapon.Z - me.Z, 2));
+                if (distance < 0.5 && !struck)
+                {
+                    struck = true;
+                    peer.SendEvent(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = weapon.Id, Hit = true });
+                }
+            }
+            CombatEvent e;
+            while (peer.TryNextEvent(out e))
+            {
+                noisemaker |= e.Kind == Kind.Countermeasure && e.Type == 2;
+                sunk |= e.Kind == Kind.Damage && e.Sinking;
+                if (e.Kind == Kind.WeaponGone)
+                {
+                    Check(e.Hit && e.WeaponId == shot.Id, "hit by the right weapon");
+                    hits++;
+                    shot.Id++;
+                }
+            }
+            if (struck && peer.PeerStateCount > 0)
+            {
+                shot.X = peer.PeerState.X + (noisemaker ? 0 : 5);
+                shot.Y = peer.PeerState.Y;
+                shot.Z = peer.PeerState.Z;
+                peer.SendWeapons(new[] { shot });
+            }
+        } };
+        for (int i = 0; i < 4 && !sunk; i++)
+        {
+            Until(() => sunk, steps);
+        }
+        Check(torpedoSeen && warned && struck, "its torpedo reaches us: " + torpedoSeen + warned + struck);
+        Check(noisemaker, "it drops a noisemaker");
+        Check(sunk && hits == 2, "two hits sink it, was " + hits);
+        host.Guest.SendMission(6);
+        host.Guest.SendState(me);
+        CombatEvent afresh = new CombatEvent();
+        Check(Until(() => host.Guest.TryNextEvent(out afresh) && afresh.Kind == Kind.Damage && !afresh.Sinking,
+            () => now += 0.1, friend.Update, host.Update), "a new round starts with a sound sub");
+        host.Stop();
+    }
+
+    private static void Weapons()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        WeaponState[] many = new WeaponState[WeaponState.MaxPerMessage];
+        for (int i = 0; i < many.Length; i++)
+        {
+            many[i] = new WeaponState { Id = (ushort)i, Type = 3, X = i, Y = 999f, Heading = 90f, Speed = 0.4f,
+                Flags = WeaponFlags.Homing };
+        }
+        guest.SendMission(6);
+        guest.SendWeapons(many);
+        guest.SendEvent(new CombatEvent { Kind = Kind.Damage, Damage = 0.5f });
+        Check(Until(() => host.Guest.PeerWeapons.Length == many.Length, host.Update), "a full message fits");
+        WeaponState got = host.Guest.PeerWeapons[11];
+        Check(got.Id == 11 && got.X == 11f && got.Heading == 90f && got.Flags == WeaponFlags.Homing, "values");
+        CombatEvent e;
+        Check(Until(() => host.Guest.TryNextEvent(out e), host.Update), "event");
+        guest.SendWeapons(new WeaponState[0]);
+        Check(Until(() => host.Guest.PeerWeapons.Length == 0, host.Update), "all gone");
+        for (int i = 0; i < 250; i++)
+        {
+            guest.SendEvent(new CombatEvent { Kind = Kind.Damage });
+        }
+        Check(Until(() => host.Guest == null, host.Update) && Log.Exists(l => l.Contains("too many events")), "bounded");
+        host.Stop();
+    }
+
+    private static void BadCombat()
+    {
+        byte[] good = WeaponState.Pack(new[] { new WeaponState { Y = 999f }, new WeaponState { Id = 1, Y = 999f } });
+        WeaponState.Unpack(good);
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, -1e30f, 1e30f })
+        {
+            for (int at = 4; at < 28; at += 4)
+            {
+                byte[] body = (byte[])good.Clone();
+                Buffer.BlockCopy(BitConverter.GetBytes(bad), 0, body, at, 4);
+                Refused(() => WeaponState.Unpack(body));
+            }
+            Refused(() => CombatEvent.Unpack(Kind.Damage, new CombatEvent { Kind = Kind.Damage, Damage = bad }.Pack()));
+            Refused(() => CombatEvent.Unpack(Kind.Countermeasure,
+                new CombatEvent { Kind = Kind.Countermeasure, X = bad, Y = 999f }.Pack()));
+        }
+        byte[] flag = (byte[])good.Clone();
+        flag[28] = 8;
+        Refused(() => WeaponState.Unpack(flag));
+        Refused(() => WeaponState.Unpack(WeaponState.Pack(new[] { new WeaponState { Y = 999f }, new WeaponState { Y = 999f } })));
+        Refused(() => WeaponState.Unpack(new byte[WeaponState.Size + 1]));
+        Refused(() => WeaponState.Unpack(new byte[WeaponState.Size * (WeaponState.MaxPerMessage + 1)]));
+        Refused(() => CombatEvent.Unpack(Kind.WeaponGone, new byte[] { 1, 0, 2 }));
+        Refused(() => CombatEvent.Unpack(Kind.WeaponGone, new byte[4]));
+        Random random = new Random(3);
+        for (int i = 0; i < 20000; i++)
+        {
+            byte[] noise = new byte[random.Next(0, Wire.MaxMessage)];
+            random.NextBytes(noise);
+            Try(() => WeaponState.Unpack(noise));
+            Try(() => CombatEvent.Unpack((Kind)random.Next(15, 18), noise));
+        }
     }
 
     private static void Refusals()

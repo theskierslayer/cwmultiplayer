@@ -9,10 +9,10 @@ using UnityEngine;
 namespace CWMultiplayer.Probe
 {
     /// <summary>
-    /// Early test version: two players can meet in a session and see each other's sub move in the same
-    /// mission. Weapons and damage are not shared yet.
+    /// Early test version: two players can meet in a session and fight in the same mission. Each still
+    /// rolls its own weather and sonar conditions, and sees the friend as the mission's enemy sub class.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.4.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.5.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -111,6 +111,10 @@ namespace CWMultiplayer.Probe
             new[] { "PlayerFunctions", "SetTimeCompression", "BlockTimeCompression", "prefix" },
             new[] { "Enemy_Torpedo", "FireTorpedo", "BlockRemoteSubLaunch", "prefix" },
             new[] { "Compartment", "SinkShip", "VesselSunk", "postfix" },
+            new[] { "Compartment", "OnTriggerEnter", "DecideHit", "prefix" },
+            new[] { "Torpedo", "FixedUpdate", "StepCopy", "prefix" },
+            new[] { "Torpedo", "TranslateTorpedoForward", "SkipForCopy", "prefix" },
+            new[] { "SensorManager", "AddNoiseMakerToArray", "CountermeasureMade", "postfix" },
         };
 
         public static int Install(Harmony harmony, Action<object> info, Action<object> error)
@@ -170,6 +174,43 @@ namespace CWMultiplayer.Probe
         private static bool BlockRemoteSubLaunch(Enemy_Torpedo __instance)
         {
             return !RemoteSub.Is(__instance.vesselmovement);
+        }
+
+        /// <summary>
+        /// Only the game of the player who is hit works out the damage. Here, torpedoes therefore pass
+        /// through the friend's sub, and hits by copies on our own sub are noted for their owner.
+        /// </summary>
+        private static bool DecideHit(Compartment __instance, Collider otherObject)
+        {
+            Torpedo weapon = otherObject.GetComponent<Torpedo>();
+            if (weapon == null || ProbePlugin.Match.Friend == null)
+            {
+                return true;
+            }
+            if (RemoteSub.Vessel != null && __instance.activeVessel == RemoteSub.Vessel)
+            {
+                return false;
+            }
+            if (__instance.activeVessel == RemoteSub.Player)
+            {
+                SharedWeapons.Struck(weapon);
+            }
+            return true;
+        }
+
+        private static bool StepCopy(Torpedo __instance)
+        {
+            return !SharedWeapons.Step(__instance, Time.realtimeSinceStartup, Time.deltaTime);
+        }
+
+        private static bool SkipForCopy(Torpedo __instance)
+        {
+            return !SharedWeapons.IsCopy(__instance);
+        }
+
+        private static void CountermeasureMade(Noisemaker objectToAdd)
+        {
+            ProbePlugin.Match.CountermeasureMade(objectToAdd);
         }
 
         private static void VesselSunk(Vessel vesselToSink)

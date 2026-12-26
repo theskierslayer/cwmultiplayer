@@ -12,6 +12,7 @@ namespace CWMultiplayer.Probe
     {
         private const int PreferredPort = 27541;
         private const float SendSeconds = 0.1f;
+        private const float DamageSeconds = 2f;
         private const int SingleMissions = 1000;
         private const int Training = 2000;
 
@@ -30,6 +31,8 @@ namespace CWMultiplayer.Probe
         private int mission;
         private int warnedMission;
         private float nextSend;
+        private float nextDamage;
+        private bool reportedSinking;
 
         internal Multiplayer(Action<string> report, SteamFriends steam)
         {
@@ -134,7 +137,9 @@ namespace CWMultiplayer.Probe
             Identity me;
             if (hosted != null && hosted.Port != 0 && simulated == null && TryIdentify(out me))
             {
-                simulated = new SimulatedFriend(hosted.Port, secret, me, Clock);
+                simulated = new SimulatedFriend(hosted.Port, secret, me, Clock,
+                    () => SharedWeapons.TorpedoFor(RemoteSub.Body),
+                    () => RemoteSub.Body == null ? -1 : RemoteSub.Body.databaseshipdata.noiseMakerID);
             }
         }
 
@@ -185,7 +190,9 @@ namespace CWMultiplayer.Probe
             mission = CurrentMission();
             warnedMission = 0;
             announcedTo = null;
+            reportedSinking = false;
             RemoteSub.Forget();
+            SharedWeapons.Forget();
             if (Friend == null)
             {
                 return;
@@ -241,6 +248,7 @@ namespace CWMultiplayer.Probe
             {
                 mission = 0;
                 RemoteSub.Forget();
+                SharedWeapons.Forget();
                 announcedTo = null; // Tells the friend.
             }
             Exchange();
@@ -259,7 +267,11 @@ namespace CWMultiplayer.Probe
             {
                 announcedTo = friend;
                 warnedMission = 0;
-                if (friend != null)
+                if (friend == null)
+                {
+                    SharedWeapons.Follow(new WeaponState[0], 0f); // Nobody steers their torpedoes any more.
+                }
+                else
                 {
                     friend.SendMission(mission);
                     if (mission > 0 && RemoteSub.Vessel == null)
@@ -268,30 +280,104 @@ namespace CWMultiplayer.Probe
                     }
                 }
             }
-            if (friend == null || mission <= 0)
+            if (friend == null || mission <= 0 || RemoteSub.Player == null)
             {
                 return;
             }
-            if (friend.PeerMission != mission)
+            bool together = friend.PeerMission == mission;
+            if (!together && friend.PeerMission != 0 && friend.PeerMission != warnedMission)
             {
-                if (friend.PeerMission != 0 && friend.PeerMission != warnedMission)
-                {
-                    warnedMission = friend.PeerMission;
-                    report(friend.Peer.Name + " is in a different mission. Both of you must pick the same one.");
-                }
-                return;
+                warnedMission = friend.PeerMission;
+                report(friend.Peer.Name + " is in a different mission. Both of you must pick the same one.");
             }
-            if (friend.PeerStateCount > 0 && RemoteSub.Vessel != null)
+            Receive(friend, together);
+            if (together)
             {
-                if (RemoteSub.Follow(friend.PeerState, friend.PeerStateCount, Time.realtimeSinceStartup))
+                SendOwn(friend);
+            }
+        }
+
+        private void Receive(Session friend, bool together)
+        {
+            float now = Time.realtimeSinceStartup;
+            CombatEvent e;
+            while (friend.TryNextEvent(out e))
+            {
+                if (together)
                 {
-                    report(friend.Peer.Name + "'s sub is in your mission.");
+                    Handle(friend, e);
                 }
             }
-            if (Time.realtimeSinceStartup >= nextSend && RemoteSub.Player != null)
+            if (together && friend.PeerStateCount > 0 && RemoteSub.Vessel != null
+                && RemoteSub.Follow(friend.PeerState, friend.PeerStateCount, now))
             {
-                nextSend = Time.realtimeSinceStartup + SendSeconds;
-                friend.SendState(RemoteSub.Read(RemoteSub.Player));
+                report(friend.Peer.Name + "'s sub is in your mission.");
+            }
+            foreach (CombatEvent ended in SharedWeapons.TakeEnded())
+            {
+                friend.SendEvent(ended);
+            }
+            SharedWeapons.Follow(together ? friend.PeerWeapons : new WeaponState[0], now);
+        }
+
+        private void Handle(Session friend, CombatEvent e)
+        {
+            switch (e.Kind)
+            {
+                case Kind.WeaponGone:
+                    if (SharedWeapons.EndOwn(e.WeaponId) && e.Hit)
+                    {
+                        report("Your torpedo hit " + friend.Peer.Name + ".");
+                    }
+                    break;
+                case Kind.Countermeasure:
+                    SharedWeapons.PlaceCountermeasure(e);
+                    break;
+                case Kind.Damage:
+                    if (RemoteSub.Damage(e.Damage, e.Sinking))
+                    {
+                        report(friend.Peer.Name + "'s sub is sinking. You win.");
+                    }
+                    break;
+            }
+        }
+
+        private void SendOwn(Session friend)
+        {
+            float now = Time.realtimeSinceStartup;
+            Vessel player = RemoteSub.Player;
+            if (now >= nextSend)
+            {
+                nextSend = now + SendSeconds;
+                friend.SendState(RemoteSub.Read(player));
+                friend.SendWeapons(SharedWeapons.Read(player,
+                    RemoteSub.Vessel == null ? null : RemoteSub.Vessel.transform));
+            }
+            bool sinkingNow = player.isSinking && !reportedSinking;
+            if (now >= nextDamage || sinkingNow)
+            {
+                nextDamage = now + DamageSeconds;
+                DamageSystem system = player.damagesystem;
+                float damage = system.shipTotalDamagePoints > 0f
+                    ? Mathf.Clamp01(system.shipCurrentDamagePoints / system.shipTotalDamagePoints) : 0f;
+                friend.SendEvent(new CombatEvent { Kind = Kind.Damage, Damage = damage, Sinking = player.isSinking });
+            }
+            if (sinkingNow)
+            {
+                reportedSinking = true;
+                report("Your sub is sinking. " + friend.Peer.Name + " wins.");
+            }
+        }
+
+        /// <summary>Called for every noisemaker and knuckle that appears in this game.</summary>
+        internal void CountermeasureMade(Noisemaker made)
+        {
+            CombatEvent e;
+            Session friend = Friend;
+            if (friend != null && mission > 0 && friend.PeerMission == mission
+                && SharedWeapons.IsOwnCountermeasure(made, RemoteSub.Player, out e))
+            {
+                friend.SendEvent(e);
             }
         }
 

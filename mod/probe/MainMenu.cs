@@ -173,7 +173,8 @@ namespace CWMultiplayer.Probe
             GUILayout.Label("Connected to " + match.Friend.Peer.Name + ".");
             GUILayout.Label("Now press Back, and both of you start the same Single Mission, for example The Duel. "
                 + "Your friend's sub takes the place of the enemy sub.");
-            GUILayout.Label("Not shared yet: weapons and damage.");
+            GUILayout.Label("Torpedoes, noisemakers, active sonar and damage are shared. Not shared yet: missiles, weather "
+                + "and the kind of sub you see.");
             DrawLeave("Leave session");
         }
 

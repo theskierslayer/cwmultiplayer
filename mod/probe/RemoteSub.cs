@@ -10,12 +10,20 @@ namespace CWMultiplayer.Probe
         private const float JumpDistance = 3f;      // About 225 yards. Further than this it is placed, not moved.
         private const float MaxUnitsPerSecond = 1f; // Well above any sub's speed.
 
+        private const float PingSeconds = 10f;      // The game's own pace for active sonar.
+
+        /// <summary>The friend's sub while it is afloat and theirs to move, otherwise null.</summary>
         internal static Vessel Vessel;
+
+        /// <summary>The same sub, but kept after it has sunk, because its torpedoes may still run.</summary>
+        internal static Vessel Body;
 
         private static SubState latest;
         private static Vector3 velocity;
         private static float latestTime;
         private static int count;
+        private static float nextPing;
+        private static bool seenAfloat;
 
         internal static Vessel Player
         {
@@ -46,7 +54,7 @@ namespace CWMultiplayer.Probe
                     enemy.vesselai.enabled = false;
                     enemy.vesselmovement.isCruising = false;
                     enemy.vesselmovement.shipSpeed.z = 0f;
-                    Vessel = enemy;
+                    Vessel = Body = enemy;
                     count = 0;
                     return true;
                 }
@@ -56,8 +64,32 @@ namespace CWMultiplayer.Probe
 
         internal static void Forget()
         {
-            Vessel = null;
+            Vessel = Body = null;
             count = 0;
+            seenAfloat = false;
+        }
+
+        /// <summary>Takes over the damage the friend reports. Returns true when that sinks the sub.</summary>
+        internal static bool Damage(float damage, bool sinking)
+        {
+            if (Vessel == null)
+            {
+                return false;
+            }
+            DamageSystem system = Vessel.damagesystem;
+            // Below 1, because only their game decides when it sinks. More damage makes a sub louder.
+            system.shipCurrentDamagePoints = Mathf.Min(damage, 0.99f) * system.shipTotalDamagePoints;
+            seenAfloat |= !sinking;
+            // A friend who is still in the last round, already sunk, must not sink the sub of a new round.
+            if (!sinking || !seenAfloat)
+            {
+                return false;
+            }
+            Vessel sunk = Vessel;
+            Vessel = null; // From here the game moves it, to the bottom.
+            system.vesselDamagedByPlayer = true;
+            sunk.bouyancyCompartments[0].SinkShip(sunk, false);
+            return true;
         }
 
         internal static void SwapPlaces()
@@ -88,6 +120,7 @@ namespace CWMultiplayer.Probe
             state.Speed = Mathf.Clamp(sub.vesselmovement.shipSpeed.z, -3f, 7f);
             state.Telegraph = (sbyte)Mathf.Clamp(sub.vesselmovement.telegraphValue, -1, 10);
             state.Cavitating = sub.vesselmovement.isCavitating;
+            state.Pinging = sub.acoustics.usingActiveSonar;
             return state;
         }
 
@@ -117,7 +150,7 @@ namespace CWMultiplayer.Probe
             }
             if (Vessel.isSinking)
             {
-                Forget();
+                Vessel = null;
                 return;
             }
             Transform place = Vessel.transform;
@@ -131,6 +164,14 @@ namespace CWMultiplayer.Probe
             Vessel.vesselmovement.shipSpeed.z = latest.Speed;
             Vessel.vesselmovement.telegraphValue = latest.Telegraph;
             Vessel.vesselmovement.isCavitating = latest.Cavitating;
+            Vessel.acoustics.usingActiveSonar = latest.Pinging;
+            if (latest.Pinging && now >= nextPing)
+            {
+                nextPing = now + PingSeconds;
+                Vessel.vesselmovement.pingSound.Play();
+                TacticalMap map = UIFunctions.globaluifunctions.playerfunctions.sensormanager.tacticalmap;
+                map.DrawPingLine(place, map.pingLines[0]);
+            }
         }
 
         internal static string Describe(Vessel v)

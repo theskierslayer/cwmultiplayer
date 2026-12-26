@@ -15,6 +15,7 @@ namespace CWMultiplayer.Net
         public const double HandshakeSeconds = 25;
         public const double SilenceSeconds = 90;
         private const double PingSeconds = 2;
+        private const int MaxEvents = 200;
         private const int MessagesPerUpdate = 200;
         // A frozen game's messages all arrive at once, hence the large allowance.
         private const double MessagesPerSecond = 40;
@@ -27,6 +28,7 @@ namespace CWMultiplayer.Net
         private readonly Func<double> clock;
         private readonly byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
         private readonly double started;
+        private readonly Queue<CombatEvent> events = new Queue<CombatEvent>();
         private byte[] otherNonce;
         private Channel channel;
         private double lastReceived;
@@ -54,6 +56,9 @@ namespace CWMultiplayer.Net
         /// <summary>Goes up with every position received in the current mission; 0 when there is none.</summary>
         public int PeerStateCount { get; private set; }
 
+        /// <summary>Every weapon the other player has in the water. One that is missing has ended.</summary>
+        public WeaponState[] PeerWeapons { get; private set; }
+
         public Session(ILink link, bool isHost, byte[] secret, Identity me, Func<double> clock)
         {
             this.link = link;
@@ -61,6 +66,7 @@ namespace CWMultiplayer.Net
             this.me = me;
             this.clock = clock;
             key = Wire.Key(secret);
+            PeerWeapons = new WeaponState[0];
             started = lastReceived = allowanceTime = clock();
             if (!isHost)
             {
@@ -121,6 +127,22 @@ namespace CWMultiplayer.Net
         public void SendState(SubState state)
         {
             Send(Kind.State, state.Pack());
+        }
+
+        public void SendWeapons(WeaponState[] weapons)
+        {
+            Send(Kind.Weapons, WeaponState.Pack(weapons));
+        }
+
+        public void SendEvent(CombatEvent e)
+        {
+            Send(e.Kind, e.Pack());
+        }
+
+        public bool TryNextEvent(out CombatEvent e)
+        {
+            e = events.Count > 0 ? events.Dequeue() : new CombatEvent();
+            return e.Kind != 0;
         }
 
         public void Leave()
@@ -261,6 +283,28 @@ namespace CWMultiplayer.Net
                     }
                     PeerMission = BitConverter.ToInt32(body, 0);
                     PeerStateCount = 0;
+                    PeerWeapons = new WeaponState[0];
+                    events.Clear();
+                    break;
+                case Kind.Weapons:
+                    WeaponState[] weapons = WeaponState.Unpack(body);
+                    if (PeerMission != 0)
+                    {
+                        PeerWeapons = weapons;
+                    }
+                    break;
+                case Kind.WeaponGone:
+                case Kind.Countermeasure:
+                case Kind.Damage:
+                    CombatEvent e = CombatEvent.Unpack(kind, body);
+                    if (events.Count >= MaxEvents)
+                    {
+                        throw new ProtocolException("too many events at once");
+                    }
+                    if (PeerMission != 0)
+                    {
+                        events.Enqueue(e);
+                    }
                     break;
                 case Kind.Ping:
                     break;
