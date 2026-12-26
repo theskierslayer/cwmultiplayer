@@ -1,0 +1,68 @@
+# Security audit, 2026-12-26
+
+Covers the mod at version 0.9.0 (commit 5214dd0): the network code, the Steam link, the router request, what the game
+does with a friend's messages, the DotMod scripts and the bundled third-party files. The standalone server on
+`claude/standalone-server` is not in use and was only read through.
+
+The question asked throughout: what can a stranger on the internet, a device on the home network, or a friend with a
+modified game do to this PC?
+
+## Result
+
+No way was found for another player to run code on this PC, read or write its files, or overflow memory. Messages have a
+fixed maximum size that is checked first, received text never becomes a path or a command, and queues are limited.
+The mod is C#, which checks every array access; the only direct memory use is the Steam link, whose buffers were checked by hand.
+
+## Fixed
+
+| # | Risk | Problem | Fix | Test |
+|---|---|---|---|---|
+| 1 | Medium | A stranger who found the open port could hold all four waiting places, which kept friends out, Steam friends included. | 16 places, at most 4 per address, and separate places for Steam. | `SilentVisitors` |
+| 2 | Medium | The Steam lobby was open to all of the host's Steam friends, so an uninvited one could take the seat. | The lobby is by invitation only. | None: needs Steam |
+| 3 | Medium | The DotMod installer checked one of the two program files, and only after writing everything. | Every program file is checked before anything is written, and unknown ones are refused. | By hand, see below |
+| 4 | Low | Each refused connection wrote a line to the log and covered the message on screen, without limit. | After 20, one line per 10 seconds. A friend joining has its own allowance. | `ConnectionFlood` |
+| 5 | Low | A device on the home network could answer the router search with text that kept a processor core busy for a long time. | The answer is read in one pass. | `SlowRouterAnswer` |
+| 6 | Low | Positions travelled readably over direct connections. | Everything after the introduction is encrypted. | `Hidden` |
+| 7 | Low | Connections were accepted without limit within one frame, and one that broke at the wrong moment could interrupt the mod's update. | At most 8 per frame, and such errors are handled. | `ConnectionFlood` |
+| 8 | Low | A join code could name an address that is not a single PC, such as a broadcast address. | Refused. | `JoinCodes` |
+| 9 | Low | The scripts looked for PowerShell and curl by name, so a planted copy could run instead. Removing DotMod could follow a folder link. | Full Windows paths, HTTPS only, and links are refused. | Links by hand, see below |
+| 10 | Low | Sending through Steam after it was shut down could crash the game while quitting. | Refused. | None: needs Steam |
+
+Commit d124c73 fixed one more: a friend could send an engine order that the game does not have, which can cause errors inside it.
+
+`HostileFriend` also sends random content in every kind of message from a friend who has the right code.
+
+The DotMod script was run by hand against a small made-up game folder and download, in PowerShell 7.4 on Linux. Installing
+and removing work. A changed program file, an extra one, a path that leaves the game folder and a linked folder are all refused.
+The .bat files, the download step and Windows PowerShell 5.1 have not been tried.
+
+## Being fixed with the campaign work
+
+These are in files that are being changed there:
+
+- If the game cannot build a friend's torpedo or noisemaker, the attempt repeats and leaves objects behind.
+- A friend who keeps changing mission can fill the log.
+
+## Known limits
+
+- **Cheating.** Each game must know where the other sub is, and believes the other game about its position, weapons and
+  damage. A friend with a modified game can cheat. Play with people you trust.
+- **The join code is the key.** Whoever has it can join until hosting stops, so do not show it on a stream.
+- **Names are not proof.** A player can call themselves anything.
+- **Addresses.** A join code contains the host's internet address. Steam may also connect the two PCs directly.
+- **Router.** Some routers only open a port permanently. If the game crashes, such a port stays open, with nothing behind it,
+  until the next session closes it.
+- **The introduction is readable.** Player names and the fingerprints of the game files are signed but not encrypted.
+
+## Third-party files
+
+`steam_api.dll` carries a valid signature by Valve Corp. The DotMod installer uses one fixed DotMod version.
+
+The mod loads through BepInEx 5.4.23.2. Its 13 program files were compared with BepInExPack 5.4.2304 from thunderstore.io:
+
+- 7 are identical: Harmony, Mono.Cecil and MonoMod.
+- 5 are BepInEx's own files, built from a different version. They use no kinds of system functions that the published ones do not.
+- `winhttp.dll`, the 32-bit loader, has no published counterpart there. The text inside it matches Unity Doorstop 4.3.0,
+  and it shows no network functions of its own.
+
+So nothing suspicious was found, but the last six were not matched to an official file.

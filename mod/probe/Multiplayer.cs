@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Threading;
@@ -16,6 +17,8 @@ namespace CWMultiplayer.Probe
         private const int SingleMissions = 1000;
         private const int Training = 2000;
         private const int CustomDuels = 3000;
+        private const int CampaignBattles = 5000;
+        private const float WarningSeconds = 10f;
         private const int NotShared = -1;
 
         private readonly Action<string> report;
@@ -35,10 +38,22 @@ namespace CWMultiplayer.Probe
         private bool battlePressed;
         private int mission;
         private int warnedMission;
+        private float nextWarning;
         private float nextSend;
         private float nextDamage;
+        private bool sendEnemies;
         private bool reportedSinking;
         private bool fought; // Both players have been in this battle together.
+        private BattleSettings battle;  // The one from the lobby that is loading or being fought.
+        private bool ours;              // The mission is that battle, and not one from the game's own menus.
+        private bool withFriend;        // It is a campaign battle with a sub for the friend.
+        private bool leads;             // This player is the host, or alone, and keeps the campaign.
+        private bool joinedHost;
+        private bool friendGone;
+        private bool won;
+        private bool lost;
+        private int lastTogether;       // The last campaign battle that was started with a friend.
+        private BattleSettings duel;    // Kept while the lobby is set to a campaign.
         private readonly MatchEnd ending = new MatchEnd();
 
         internal readonly Campaign Campaign;
@@ -77,6 +92,12 @@ namespace CWMultiplayer.Probe
         {
             simulated.Sub = sub;
         }
+
+        /// <summary>For the host: the lobby prepares the next battle of the campaign instead of a duel.</summary>
+        internal bool CampaignMode { get; set; }
+
+        /// <summary>The menu should open the campaign's page by itself, because one of its battles is over.</summary>
+        internal bool ComeBack { get; set; }
 
         internal bool SteamReady { get { return steam.Ready; } }
 
@@ -210,14 +231,29 @@ namespace CWMultiplayer.Probe
 
         internal void MissionLoaded()
         {
-            mission = Campaign.BattleLoaded() ? NotShared : Duels.Loading != 0 ? CustomDuels + Duels.Loading : CurrentMission();
+            ours = Duels.Loading != 0;
+            withFriend &= ours;
             Duels.Loaded();
             warnedMission = 0;
             announcedTo = null;
-            reportedSinking = fought = false;
+            reportedSinking = fought = joinedHost = friendGone = won = lost = false;
             ending.Cancel();
             RemoteSub.Forget();
+            EnemySubs.Forget();
             SharedWeapons.Forget();
+            if (InCampaign)
+            {
+                mission = withFriend ? CampaignBattles + battle.Battle : NotShared;
+                lastTogether = withFriend ? battle.Battle : 0;
+                ComeBack = leads;
+                EnemySubs.Take(battle.Enemies.Length, leads);
+                if (withFriend)
+                {
+                    RemoteSub.TakeComrade(GameDataManager.enemyvesselsonlevel[battle.Enemies.Length]);
+                }
+                return;
+            }
+            mission = ours ? CustomDuels + battle.Map : CurrentMission();
             if (Friend == null)
             {
                 return;
@@ -274,11 +310,14 @@ namespace CWMultiplayer.Probe
                 ending.Cancel(); // The player was quicker.
                 LeaveMission();
             }
-            if (BackInMenu())
+            if (Duels.Loading != 0 && BackInMenu())
             {
-                Campaign.CancelLoading();
+                CancelLoading(); // The player went back before the battle began.
             }
-            Campaign.Update(ending);
+            if (InCampaign && mission != 0)
+            {
+                Judge();
+            }
             if (ending.Update())
             {
                 LeaveMission();
@@ -286,9 +325,19 @@ namespace CWMultiplayer.Probe
             if (battlePressed)
             {
                 battlePressed = PageOpen = false;
-                Campaign.StartBattle();
+                Load(Campaign.NextBattle(), Campaign.Sub, -1);
             }
-            Exchange();
+            try
+            {
+                Exchange();
+            }
+            catch (Exception e)
+            {
+                // What the friend sent has led to this, so it would happen again in the next frame.
+                ProbePlugin.Log.LogError("the session caused an error: " + e);
+                Leave();
+                report("The session was closed because of an error. Details are in the log file.");
+            }
             Gather();
         }
 
@@ -296,31 +345,129 @@ namespace CWMultiplayer.Probe
         {
             mission = 0;
             fought = false;
-            Campaign.LeaveBattle();
+            Difficulty.GiveBack();
             RemoteSub.Forget();
+            EnemySubs.Forget();
             SharedWeapons.Forget();
             announcedTo = null; // Tells the friend.
         }
 
         internal void Draw()
         {
+            if (InCampaign && mission != 0 && EnemySubs.Any && RemoteSub.Player != null && !ending.Active)
+            {
+                GUI.Box(new Rect(10f, 40f, 420f, 26f), Situation());
+            }
             ending.Draw();
+        }
+
+        private bool InCampaign { get { return ours && !battle.IsDuel; } }
+
+        /// <summary>For the line on the screen during a campaign battle.</summary>
+        private string Situation()
+        {
+            string text = "Enemies left: " + EnemySubs.Left;
+            Vessel friend = RemoteSub.Vessel;
+            if (friend == null || Friend == null)
+            {
+                return text;
+            }
+            Vector3 way = friend.transform.position - RemoteSub.Player.transform.position;
+            float bearing = (Mathf.Atan2(way.x, way.z) * Mathf.Rad2Deg + 360f) % 360f;
+            return text + "     " + Friend.Peer.Name + ": bearing " + bearing.ToString("000") + ", "
+                + (way.magnitude * GameDataManager.yardsScale).ToString("0") + " yards, damage "
+                + (100f * RemoteSub.DamageOf(friend)).ToString("0") + "%";
+        }
+
+        /// <summary>Watches a campaign battle, and says so when it is decided.</summary>
+        private void Judge()
+        {
+            Vessel player = RemoteSub.Player;
+            if (player == null)
+            {
+                return;
+            }
+            Session friend = Friend;
+            bool friendFights = withFriend && !friendGone && friend != null && fought && RemoteSub.Vessel != null;
+            if (!won && EnemySubs.AllSunk && (!player.isSinking || friendFights))
+            {
+                won = true;
+                if (leads)
+                {
+                    Campaign.Won(battle.Battle);
+                }
+                else if (friend != null)
+                {
+                    friend.SendBattleWon(battle.Battle);
+                }
+                bool last = battle.Battle == battle.Battles;
+                ending.Begin(true, last ? "CAMPAIGN WON" : "YOU WIN",
+                    last ? "Every enemy of the campaign is sunk." : "Battle " + battle.Battle + " of " + battle.Battles
+                    + ": all enemies are sunk.");
+            }
+            else if (!won && !lost && player.isSinking)
+            {
+                lost = true;
+                if (leads)
+                {
+                    Campaign.Lost(battle.Battle, friendFights ? friend.Peer.Name : null);
+                }
+                ending.Begin(false, "YOU SUNK", friendFights ? friend.Peer.Name + " fights on."
+                    : "Battle " + battle.Battle + " of " + battle.Battles + " is lost. You can try it again.");
+            }
         }
 
         private void Gather()
         {
             Session friend = Friend;
             lobby.Update(friend, PageOpen);
-            if (friend != null && hosted != null && lobby.Mine.Duel.Map == 0 && PageOpen)
+            if (friend != null && hosted != null)
             {
-                lobby.SetUp(Duels.Default());
-                lobby.PickSub(Duels.DefaultSub(true));
+                TakeResult(friend);
+                if (PageOpen)
+                {
+                    Prepare();
+                }
             }
             bool start = startPressed && lobby.Start();
             startPressed = false;
             if (start || lobby.TakeStart())
             {
-                Load();
+                Load(lobby.Mine.Battle, lobby.Mine.Sub, Friend.PeerLobby.Sub);
+            }
+        }
+
+        /// <summary>A sunk host learns here that the friend won the battle without them.</summary>
+        private void TakeResult(Session friend)
+        {
+            int number = friend.TakeBattleWon();
+            if (number != 0 && number == lastTogether && Campaign.Won(number))
+            {
+                report(friend.Peer.Name + " sank the last enemy. Battle " + number + " is won.");
+            }
+        }
+
+        /// <summary>For the host: puts the duel or the campaign's next battle in the lobby.</summary>
+        private void Prepare()
+        {
+            BattleSettings offered = lobby.Mine.Battle;
+            if (CampaignMode)
+            {
+                if (offered.IsDuel && offered.Map != 0)
+                {
+                    duel = offered;
+                }
+                lobby.SetUp(Campaign.NextBattle());
+                lobby.PickSub(Campaign.Sub);
+            }
+            else if (!offered.IsDuel || offered.Map == 0)
+            {
+                duel = duel.Map == 0 ? Duels.Default() : duel;
+                lobby.SetUp(duel);
+                if (offered.IsDuel) // A new session. Otherwise the sub from the campaign stays.
+                {
+                    lobby.PickSub(Duels.DefaultSub(true));
+                }
             }
         }
 
@@ -336,25 +483,59 @@ namespace CWMultiplayer.Probe
             battlePressed = true;
         }
 
-        private void Load()
+        /// <param name="friendSub">Place in the list of subs, or -1 to fight alone.</param>
+        private void Load(BattleSettings chosen, int mySub, int friendSub)
         {
-            LobbyState mine = lobby.Mine;
-            if (!Duels.IsKnown(mine.Duel))
+            if (!Duels.IsKnown(chosen))
             {
-                report("Your game does not have the map the host picked.");
+                report("Your game does not have the map or the subs of this battle.");
                 return;
             }
-            int friendSub = Friend.PeerLobby.Sub;
             PageOpen = false;
-            report("Starting: " + Duels.SubAt(mine.Sub).Name + " against " + Duels.SubAt(friendSub).Name + ", "
-                + Duels.Find(mine.Duel).Name + ".");
-            Duels.Start(mine.Duel, Duels.SubAt(mine.Sub).Prefab, Duels.SubAt(friendSub).Prefab);
+            battle = chosen;
+            leads = joined == null;
+            withFriend = !chosen.IsDuel && friendSub >= 0;
+            List<string> others = new List<string>();
+            foreach (byte enemy in chosen.Enemies ?? new byte[0])
+            {
+                others.Add(Duels.Subs[enemy].Prefab);
+            }
+            if (friendSub >= 0)
+            {
+                others.Add(Duels.SubAt(friendSub).Prefab); // The last one, where MissionLoaded looks for it.
+            }
+            string place = ", " + Duels.Find(chosen).Name + ".";
+            report(chosen.IsDuel
+                ? "Starting: " + Duels.SubAt(mySub).Name + " against " + Duels.SubAt(friendSub).Name + place
+                : "Battle " + chosen.Battle + " of " + chosen.Battles + ": " + Campaign.Count(chosen.Enemies.Length)
+                    + ", " + Difficulty.Names[chosen.Difficulty] + place);
+            try
+            {
+                if (!chosen.IsDuel)
+                {
+                    Difficulty.Use(chosen.Difficulty);
+                }
+                Duels.Start(chosen, Duels.SubAt(mySub).Prefab, others.ToArray());
+            }
+            catch (Exception e)
+            {
+                ProbePlugin.Log.LogError("could not start the battle: " + e);
+                report("The battle could not be started.");
+                CancelLoading();
+            }
         }
 
-        /// <summary>Moves the friend's sub. Runs with the game's own movement.</summary>
+        private static void CancelLoading()
+        {
+            Duels.Loaded();
+            Difficulty.GiveBack();
+        }
+
+        /// <summary>Moves the subs that the friend's game commands. Runs with the game's own movement.</summary>
         internal void FixedUpdate()
         {
             RemoteSub.Move(Time.realtimeSinceStartup, Time.deltaTime);
+            EnemySubs.Move(Time.realtimeSinceStartup, Time.deltaTime);
         }
 
         private void Exchange()
@@ -366,7 +547,7 @@ namespace CWMultiplayer.Probe
                 warnedMission = 0;
                 if (friend == null)
                 {
-                    if (fought)
+                    if (fought && !withFriend)
                     {
                         ending.Begin(false, "GAME ENDED", "The connection to your friend is gone.");
                     }
@@ -375,29 +556,38 @@ namespace CWMultiplayer.Probe
                 else
                 {
                     friend.SendMission(mission);
-                    if (mission > 0 && RemoteSub.Vessel == null)
+                    if (mission > 0 && !withFriend && RemoteSub.Vessel == null)
                     {
                         RemoteSub.Take(); // They joined while we were already in a mission.
                     }
                 }
+            }
+            if (withFriend && mission > 0 && !friendGone && (friend == null || fought && friend.PeerMission == 0))
+            {
+                friendGone = true;
+                EnemySubs.TakeAll();
+                RemoteSub.SendAway();
+                report("You fight on alone.");
             }
             if (friend == null || mission <= 0 || RemoteSub.Player == null)
             {
                 return;
             }
             bool together = friend.PeerMission == mission;
-            if (!together && friend.PeerMission != 0 && friend.PeerMission != warnedMission)
+            if (!together && friend.PeerMission != 0 && friend.PeerMission != warnedMission
+                && Time.realtimeSinceStartup >= nextWarning)
             {
+                nextWarning = Time.realtimeSinceStartup + WarningSeconds;
                 warnedMission = friend.PeerMission;
                 report(friend.Peer.Name + " is in a different mission. Both of you must pick the same one.");
             }
             fought |= together;
-            if (fought && friend.PeerMission == 0)
+            if (fought && friend.PeerMission == 0 && !withFriend)
             {
                 ending.Begin(true, "YOU WIN", friend.Peer.Name + " left the battle.");
             }
-            Receive(friend, together);
-            if (together)
+            Receive(friend, together && !friendGone);
+            if (together && !friendGone)
             {
                 SendOwn(friend);
             }
@@ -419,6 +609,18 @@ namespace CWMultiplayer.Probe
             {
                 report(friend.Peer.Name + "'s sub is in your mission.");
             }
+            if (together && withFriend)
+            {
+                if (!leads && !joinedHost && friend.PeerStateCount > 0)
+                {
+                    joinedHost = true;
+                    RemoteSub.JoinHost(friend.PeerState);
+                }
+                if (EnemySubs.Follow(friend.PeerEnemies, friend.PeerEnemiesCount, now, leads) > 0)
+                {
+                    report("An enemy is sinking. Enemies left: " + EnemySubs.Left + ".");
+                }
+            }
             foreach (CombatEvent ended in SharedWeapons.TakeEnded())
             {
                 friend.SendEvent(ended);
@@ -431,16 +633,26 @@ namespace CWMultiplayer.Probe
             switch (e.Kind)
             {
                 case Kind.WeaponGone:
-                    if (SharedWeapons.EndOwn(e.WeaponId) && e.Hit)
+                    bool byEnemy;
+                    if (SharedWeapons.EndOwn(e.WeaponId, out byEnemy) && e.Hit)
                     {
-                        report("Your torpedo hit " + friend.Peer.Name + ".");
+                        report(byEnemy ? "A torpedo hit " + friend.Peer.Name + "."
+                            : "Your torpedo hit " + (withFriend ? "an enemy." : friend.Peer.Name + "."));
                     }
                     break;
                 case Kind.Countermeasure:
                     SharedWeapons.PlaceCountermeasure(e);
                     break;
                 case Kind.Damage:
-                    if (RemoteSub.Damage(e.Damage, e.Sinking))
+                    if (!RemoteSub.Damage(e.Damage, e.Sinking))
+                    {
+                        break;
+                    }
+                    if (withFriend)
+                    {
+                        report(friend.Peer.Name + "'s sub is sinking. You fight on alone.");
+                    }
+                    else
                     {
                         ending.Begin(true, "YOU WIN", friend.Peer.Name + "'s sub is sinking.");
                     }
@@ -458,20 +670,32 @@ namespace CWMultiplayer.Probe
                 friend.SendState(RemoteSub.Read(player));
                 friend.SendWeapons(SharedWeapons.Read(player,
                     RemoteSub.Vessel == null ? null : RemoteSub.Vessel.transform));
+                sendEnemies = !sendEnemies; // Every other time, because they are the largest message.
+                if (withFriend && sendEnemies)
+                {
+                    if (leads && friend.PeerStateCount > 0)
+                    {
+                        EnemySubs.Divide(now, simulated == null);
+                    }
+                    friend.SendEnemies(EnemySubs.Read(leads));
+                }
             }
             bool sinkingNow = player.isSinking && !reportedSinking;
             if (now >= nextDamage || sinkingNow)
             {
                 nextDamage = now + DamageSeconds;
-                DamageSystem system = player.damagesystem;
-                float damage = system.shipTotalDamagePoints > 0f
-                    ? Mathf.Clamp01(system.shipCurrentDamagePoints / system.shipTotalDamagePoints) : 0f;
-                friend.SendEvent(new CombatEvent { Kind = Kind.Damage, Damage = damage, Sinking = player.isSinking });
+                friend.SendEvent(new CombatEvent
+                {
+                    Kind = Kind.Damage, Damage = RemoteSub.DamageOf(player), Sinking = player.isSinking,
+                });
             }
             if (sinkingNow)
             {
                 reportedSinking = true;
-                ending.Begin(false, "YOU SUNK", friend.Peer.Name + " wins.");
+                if (!withFriend)
+                {
+                    ending.Begin(false, "YOU SUNK", friend.Peer.Name + " wins.");
+                }
             }
         }
 

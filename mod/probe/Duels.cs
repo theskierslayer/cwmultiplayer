@@ -55,15 +55,16 @@ namespace CWMultiplayer.Probe
 
         internal static string[] Layers { get { return Sensors.strengthTypes; } }
 
-        internal static Map Find(DuelSettings duel)
+        internal static Map Find(BattleSettings duel)
         {
             return Maps.Find(map => map.Number == duel.Map);
         }
 
         /// <summary>Whether this game has everything the duel names. A faulty friend could send anything.</summary>
-        internal static bool IsKnown(DuelSettings duel)
+        internal static bool IsKnown(BattleSettings duel)
         {
-            return Find(duel) != null && Subs.Count > 0 && duel.Time < Times.Length && duel.Weather < Weathers.Length
+            return Find(duel) != null && Subs.Count > 0
+                && (duel.IsDuel || Array.TrueForAll(duel.Enemies, enemy => enemy < Subs.Count)) && duel.Time < Times.Length && duel.Weather < Weathers.Length
                 && duel.Sea < Seas.Length && duel.Layer < Layers.Length;
         }
 
@@ -80,11 +81,11 @@ namespace CWMultiplayer.Probe
             return place < 0 ? 0 : place;
         }
 
-        internal static DuelSettings Default()
+        internal static BattleSettings Default()
         {
             Map first = Maps.Find(map => map.Name.StartsWith("The Duel", StringComparison.Ordinal))
                 ?? (Maps.Count > 0 ? Maps[0] : null);
-            return new DuelSettings
+            return new BattleSettings
             {
                 Map = (ushort)(first == null ? 0 : first.Number),
                 Time = 1,
@@ -94,7 +95,7 @@ namespace CWMultiplayer.Probe
         }
 
         /// <summary>Takes the same steps as the game's mission editor does when its player presses start.</summary>
-        internal static void Start(DuelSettings duel, string mySub, params string[] enemies)
+        internal static void Start(BattleSettings duel, string mySub, params string[] enemies)
         {
             UIFunctions ui = UIFunctions.globaluifunctions;
             MissionManager manager = ui.missionmanager;
@@ -142,7 +143,7 @@ namespace CWMultiplayer.Probe
             get { return UIFunctions.globaluifunctions.playerfunctions.sensormanager; }
         }
 
-        private static string[] Compose(DuelSettings duel, string mine, string[] enemies)
+        private static string[] Compose(BattleSettings duel, string mine, string[] enemies)
         {
             List<string> lines = new List<string>(Find(duel).Lines);
             lines.AddRange(new[]

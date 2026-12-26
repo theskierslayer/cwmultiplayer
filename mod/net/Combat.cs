@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace CWMultiplayer.Net
@@ -10,14 +11,15 @@ namespace CWMultiplayer.Net
         Searching = 1, // Its own sonar is on.
         Homing = 2,    // It is steering at the player who receives this.
         Passive = 4,   // It listens instead of pinging.
-        All = 7,
+        Hostile = 8,   // Fired by a computer enemy, not by the player who reports it.
+        All = 15,
     }
 
     /// <summary>One torpedo or decoy in the water. Its owner's game steers it.</summary>
     public struct WeaponState
     {
         public const int Size = 2 + 2 + 6 * 4 + 1;
-        public const int MaxPerMessage = 12;
+        public const int MaxPerMessage = 16;
 
         public ushort Id;
         public ushort Type; // The game's own weapon number. Both games have the same list.
@@ -81,6 +83,74 @@ namespace CWMultiplayer.Net
                 weapons[i] = weapon;
             }
             return weapons;
+        }
+    }
+
+    /// <summary>A computer enemy in a battle that two players fight together.</summary>
+    public struct EnemyState
+    {
+        public const int Size = 1 + SubState.Size - 4 + 4 + 1;
+
+        public byte Index; // Place in the battle's list of enemies.
+        public SubState Sub;
+        public float Damage; // From 0 to 1.
+        public bool Sinking;
+    }
+
+    /// <summary>
+    /// What one game says about the enemies. Each enemy is commanded by one of the two games, which the host
+    /// decides, and that game reports it. An enemy that has sunk is reported by both.
+    /// </summary>
+    public struct EnemyReport
+    {
+        public const int MaxSize = 1 + 4 + BattleSettings.MaxEnemies * EnemyState.Size;
+
+        /// <summary>A bit for each enemy that the guest's game commands. Always 0 in the guest's own report.</summary>
+        public byte GuestCommands;
+        public uint TimeMs;
+        public EnemyState[] Enemies;
+
+        public byte[] Pack()
+        {
+            List<byte[]> parts = new List<byte[]> { new[] { GuestCommands }, BitConverter.GetBytes(TimeMs) };
+            foreach (EnemyState enemy in Enemies)
+            {
+                parts.Add(new[] { enemy.Index });
+                parts.Add(Wire.Slice(enemy.Sub.Pack(), 4, SubState.Size - 4)); // All have the same time.
+                parts.Add(BitConverter.GetBytes(enemy.Damage));
+                parts.Add(BitConverter.GetBytes(enemy.Sinking));
+            }
+            return Wire.Join(parts.ToArray());
+        }
+
+        public static EnemyReport Unpack(byte[] body)
+        {
+            if (body.Length < 5 || body.Length > MaxSize || (body.Length - 5) % EnemyState.Size != 0)
+            {
+                throw new ProtocolException("enemies message has the wrong size");
+            }
+            EnemyReport report = new EnemyReport();
+            report.GuestCommands = body[0];
+            report.TimeMs = BitConverter.ToUInt32(body, 1);
+            report.Enemies = new EnemyState[(body.Length - 5) / EnemyState.Size];
+            byte[] time = Wire.Slice(body, 1, 4);
+            int seen = 0;
+            for (int i = 0; i < report.Enemies.Length; i++)
+            {
+                int at = 5 + i * EnemyState.Size;
+                EnemyState enemy = new EnemyState();
+                enemy.Index = body[at];
+                if (enemy.Index >= BattleSettings.MaxEnemies || (seen & 1 << enemy.Index) != 0)
+                {
+                    throw new ProtocolException("enemies message has a bad place in the list");
+                }
+                seen |= 1 << enemy.Index;
+                enemy.Sub = SubState.Unpack(Wire.Join(time, Wire.Slice(body, at + 1, SubState.Size - 4)));
+                enemy.Damage = Wire.Number(body, at + 1 + SubState.Size - 4, 0f, 1f);
+                enemy.Sinking = Wire.YesNo(body, at + EnemyState.Size - 1);
+                report.Enemies[i] = enemy;
+            }
+            return report;
         }
     }
 

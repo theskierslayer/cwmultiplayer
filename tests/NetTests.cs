@@ -27,9 +27,9 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
-            Campaigns, FileHash, RouterOpens, RouterProblems, PublicAddresses,
+            Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
         {
             Log.Clear();
@@ -105,6 +105,10 @@ internal static class NetTests
         JoinCode read;
         Check(JoinCode.TryParse("  " + text.ToLower().Replace("-", " ") + "\n", out read), "should parse");
         Check(read.Address.Equals(code.Address) && read.Port == 27541 && Wire.SameBytes(read.Secret, Secret), "same content");
+        foreach (string nobody in new[] { "0.0.0.0", "224.0.0.1", "255.255.255.255" })
+        {
+            Check(!JoinCode.TryParse(new JoinCode(IPAddress.Parse(nobody), 80, Secret).ToString(), out read), nobody);
+        }
         int accepted = 0;
         for (int i = 0; i < text.Length; i++)
         {
@@ -269,10 +273,10 @@ internal static class NetTests
         Action both = () => { host.Update(); guest.Update(); a.Update(host.Guest, true); b.Update(guest, true); };
         b.SetReady(true);
         Check(!b.Mine.Ready, "nothing to be ready for");
-        DuelSettings duel = new DuelSettings { Map = 2, Time = 1, Weather = 3, Sea = 4, Layer = 5, Seed = -7 };
+        BattleSettings duel = new BattleSettings { Map = 2, Time = 1, Weather = 3, Sea = 4, Layer = 5, Seed = -7 };
         a.SetUp(duel);
         a.PickSub(200);
-        Check(Until(() => b.Mine.Duel.Same(duel) && guest.PeerLobby.Sub == 200, both), "guest sees the choice");
+        Check(Until(() => b.Mine.Battle.Same(duel) && guest.PeerLobby.Sub == 200, both), "guest sees the choice");
         Check(!a.CanStart && !a.Start(), "guest is not ready");
         b.PickSub(1);
         b.SetReady(true);
@@ -280,9 +284,9 @@ internal static class NetTests
         duel.Weather = 0;
         a.SetUp(duel);
         Check(!a.CanStart, "ready for other weather");
-        Check(Until(() => b.Mine.Duel.Same(duel), both) && !b.Mine.Ready && b.Mine.Sub == 1, "has to agree again");
-        b.SetUp(new DuelSettings { Map = 9 });
-        Check(b.Mine.Duel.Same(duel), "a guest cannot change the duel");
+        Check(Until(() => b.Mine.Battle.Same(duel), both) && !b.Mine.Ready && b.Mine.Sub == 1, "has to agree again");
+        b.SetUp(new BattleSettings { Map = 9 });
+        Check(b.Mine.Battle.Same(duel), "a guest cannot change the duel");
         b.SetReady(true);
         Check(Until(() => a.CanStart, both), "ready again");
         a.PickSub(3);
@@ -312,12 +316,12 @@ internal static class NetTests
         HostedSession host = Host();
         Session guest = Joined(host);
         Lobby b = new Lobby(false);
-        LobbyState two = new LobbyState { Duel = new DuelSettings { Map = 2 } };
-        LobbyState three = new LobbyState { Duel = new DuelSettings { Map = 3 } };
+        LobbyState two = new LobbyState { Battle = new BattleSettings { Map = 2 } };
+        LobbyState three = new LobbyState { Battle = new BattleSettings { Map = 3 } };
         host.Guest.SendLobby(two);
         host.Guest.SendStart();
         host.Guest.SendLobby(three);
-        Check(Until(() => guest.PeerLobby.Duel.Map == 3, guest.Update), "arrives");
+        Check(Until(() => guest.PeerLobby.Battle.Map == 3, guest.Update), "arrives");
         b.Update(guest, true);
         Check(!b.TakeStart(), "not ready");
         b.SetReady(true);
@@ -353,7 +357,7 @@ internal static class NetTests
                 new CombatEvent { Kind = Kind.Countermeasure, X = bad, Y = 999f }.Pack()));
         }
         byte[] flag = (byte[])good.Clone();
-        flag[28] = 8;
+        flag[28] = 16;
         Refused(() => WeaponState.Unpack(flag));
         Refused(() => WeaponState.Unpack(WeaponState.Pack(new[] { new WeaponState { Y = 999f }, new WeaponState { Y = 999f } })));
         Refused(() => WeaponState.Unpack(new byte[WeaponState.Size + 1]));
@@ -366,6 +370,8 @@ internal static class NetTests
             byte[] noise = new byte[random.Next(0, Wire.MaxMessage)];
             random.NextBytes(noise);
             Try(() => WeaponState.Unpack(noise));
+            Try(() => EnemyReport.Unpack(noise));
+            Try(() => LobbyState.Unpack(noise));
             Try(() => CombatEvent.Unpack((Kind)random.Next(15, 18), noise));
         }
     }
@@ -398,8 +404,9 @@ internal static class NetTests
     {
         public readonly Socket Socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
-        public Raw(HostedSession host)
+        public Raw(HostedSession host, string from = "127.0.0.1")
         {
+            Socket.Bind(new IPEndPoint(IPAddress.Parse(from), 0));
             Socket.Connect(IPAddress.Loopback, host.Port);
         }
 
@@ -429,13 +436,27 @@ internal static class NetTests
     {
         HostedSession host = Host();
         List<Raw> silent = new List<Raw>();
-        for (int i = 0; i < HostedSession.MaxConnecting; i++)
+        for (int i = 0; i < HostedSession.MaxPerAddress; i++)
         {
             silent.Add(new Raw(host));
         }
         Until(() => false, host.Update);
         Raw extra = new Raw(host);
         Check(extra.Closes(host), "one too many");
+        // Someone else can still join, over the network or through Steam.
+        Raw other = new Raw(host, "127.0.0.2");
+        other.Send(Wire.PackHello(new byte[32]));
+        Check(Until(() => other.Socket.Available >= 35, host.Update), "another address is answered");
+        FakeSteamLink steam = new FakeSteamLink();
+        for (int i = 0; i < HostedSession.MaxConnecting + 5; i++)
+        {
+            Raw stranger = new Raw(host, "127.0.0." + (3 + i));
+            silent.Add(stranger);
+            host.Update();
+        }
+        Until(() => false, host.Update);
+        host.Add(steam);
+        Check(steam.Alive, "Steam has places of its own");
         now = Session.HandshakeSeconds + 1;
         foreach (Raw visitor in silent)
         {
@@ -443,6 +464,81 @@ internal static class NetTests
         }
         Joined(host);
         host.Stop();
+    }
+
+    private sealed class FakeSteamLink : ILink
+    {
+        public bool Alive { get; private set; }
+
+        public FakeSteamLink() { Alive = true; }
+
+        public void Send(byte[] message) { }
+
+        public bool TryReceive(out byte[] message) { message = null; return false; }
+
+        public void Close() { Alive = false; }
+    }
+
+    private static void ConnectionFlood()
+    {
+        HostedSession host = Host();
+        for (int i = 0; i < 300; i++)
+        {
+            Raw visitor = new Raw(host);
+            visitor.Socket.Send(new byte[] { 0, 0 });
+            Check(visitor.Closes(host), "visitor " + i);
+        }
+        Check(Log.Count > 0 && Log.Count <= 20, "log lines: " + Log.Count);
+        int before = Log.Count;
+        Joined(host);
+        Check(Log.Count == before + 1 && Log[before].Contains("joined"), "the friend is still announced");
+        host.Stop();
+    }
+
+    /// <summary>A friend with the right code whose game sends nonsense in every kind of message.</summary>
+    private static void HostileFriend()
+    {
+        Random random = new Random(4);
+        for (int round = 0; round < 150; round++)
+        {
+            HostedSession host = Host();
+            Channel channel;
+            Raw raw = Intruder(host, out channel);
+            raw.Send(channel.Seal(Kind.Mission, new byte[] { 6, 0, 0, 0 }));
+            for (int i = 0; i < 20; i++)
+            {
+                int[] sizes = { 0, 1, 3, 4, 5, 12, 14, 34, 29, 58, random.Next(0, 490) };
+                byte[] body = new byte[sizes[random.Next(sizes.Length)]];
+                if (random.Next(3) > 0)
+                {
+                    random.NextBytes(body);
+                }
+                try
+                {
+                    raw.Send(channel.Seal((Kind)random.Next(0, 30), body));
+                }
+                catch (SocketException)
+                {
+                    break; // Already thrown out.
+                }
+                host.Update();
+            }
+            host.Update();
+            host.Stop();
+            raw.Socket.Close();
+        }
+    }
+
+    private static void Hidden()
+    {
+        byte[] key = new byte[32], nonce = new byte[32], body = new byte[300], read;
+        Channel host = new Channel(key, nonce, nonce, true), guest = new Channel(key, nonce, nonce, false);
+        byte[] first = host.Seal(Kind.State, body), second = host.Seal(Kind.State, body);
+        Check(BitConverter.ToString(first).IndexOf("00-00-00-00") < 0, "the content shows");
+        Check(!Wire.SameBytes(first, second), "the same content looks the same twice");
+        Check(!Wire.SameBytes(first, guest.Seal(Kind.State, body)), "both directions look the same");
+        Check(guest.Open(first, out read) == Kind.State && Wire.SameBytes(read, body), "opens");
+        Check(guest.Open(second, out read) == Kind.State && Wire.SameBytes(read, body), "opens the next");
     }
 
     private static void BadSizes()
@@ -519,7 +615,7 @@ internal static class NetTests
         };
         CampaignSettings read = CampaignSettings.Unpack(campaign.Pack());
         Check(read.Equals(campaign), "same after packing");
-        Check(!read.Finished && read.EnemiesIn(3) == 5 && read.EnemiesIn(19) == CampaignSettings.MaxEnemies, "numbers");
+        Check(!read.Finished && read.EnemiesIn(3) == 5 && read.EnemiesIn(19) == BattleSettings.MaxEnemies, "numbers");
         foreach (int[] bad in new[]
         {
             new[] { 0, 2 }, new[] { 1, 0 }, new[] { 1, 21 }, new[] { 2, 0 }, new[] { 2, 9 }, new[] { 3, 4 },
@@ -533,20 +629,20 @@ internal static class NetTests
         Refused(() => CampaignSettings.Unpack(new byte[CampaignSettings.Size - 1]));
 
         ushort[] maps = { 1, 5, 9, 12, 30, 31 };
-        int[] pool = { 40, 41, 42, 43, 44, 45, 46, 47, 48, 49 }; // The easiest first.
+        byte[] pool = { 40, 41, 42, 43, 44, 45, 46, 47, 48, 49 }; // The easiest first.
         List<ushort> seen = new List<ushort>();
         for (byte difficulty = 0; difficulty < 4; difficulty++)
         {
             campaign.Difficulty = difficulty;
-            for (int battle = 0; battle < campaign.Battles; battle++)
+            for (byte cleared = 0; cleared < campaign.Battles; cleared++)
             {
-                BattlePlan plan = BattlePlan.For(campaign, battle, maps, pool, 4, 5, 6, 7);
-                BattlePlan again = BattlePlan.For(campaign, battle, maps, pool, 4, 5, 6, 7);
-                Check(plan.Scene.Same(again.Scene) && string.Join(",", Array.ConvertAll(plan.Enemies, e => e.ToString()))
-                    == string.Join(",", Array.ConvertAll(again.Enemies, e => e.ToString())), "the same for both players");
-                Check(plan.Enemies.Length == battle + 2, "enemies");
-                Check(plan.Scene.Time < 4 && plan.Scene.Weather < 5 && plan.Scene.Sea < 6 && plan.Scene.Layer < 7, "scene");
-                foreach (int enemy in plan.Enemies)
+                campaign.Cleared = cleared;
+                BattleSettings battle = campaign.NextBattle(maps, pool, 4, 5, 6, 7);
+                Check(battle.Same(campaign.NextBattle(maps, pool, 4, 5, 6, 7)), "a second try is the same battle");
+                Check(battle.Same(BattleSettings.Unpack(battle.Pack())), "same after packing");
+                Check(battle.Enemies.Length == cleared + 2 && battle.Battle == cleared + 1, "enemies");
+                Check(battle.Time < 4 && battle.Weather < 5 && battle.Sea < 6 && battle.Layer < 7, "scene");
+                foreach (byte enemy in battle.Enemies)
                 {
                     Check(Array.IndexOf(pool, enemy) >= 0, "from the pool");
                     Check(difficulty != 0 || enemy <= 46, "easy enemy " + enemy);
@@ -554,14 +650,127 @@ internal static class NetTests
                 }
                 if (difficulty == 0)
                 {
-                    Check(!seen.Contains(plan.Scene.Map), "every battle on another map");
-                    seen.Add(plan.Scene.Map);
+                    Check(!seen.Contains(battle.Map), "every battle on another map");
+                    seen.Add(battle.Map);
                 }
             }
         }
+        campaign.Cleared = 1;
         campaign.Map = 9;
-        Check(BattlePlan.For(campaign, 1, maps, new[] { 3 }, 1, 1, 1, 1).Scene.Map == 9, "chosen map");
-        Check(BattlePlan.For(campaign, 1, maps, new[] { 3 }, 1, 1, 1, 1).Enemies[2] == 3, "one kind of enemy");
+        BattleSettings chosen = campaign.NextBattle(maps, new byte[] { 3 }, 1, 1, 1, 1);
+        Check(chosen.Map == 9 && chosen.Enemies[2] == 3, "chosen map and one kind of enemy");
+        foreach (int[] bad in new[]
+        {
+            new[] { 10, 0 }, new[] { 10, 7 }, new[] { 11, 21 }, new[] { 12, 4 }, new[] { 13, 0 }, new[] { 13, 9 },
+        })
+        {
+            byte[] body = chosen.Pack();
+            body[bad[0]] = (byte)bad[1];
+            Refused(() => BattleSettings.Unpack(body));
+        }
+    }
+
+    private static EnemyState Enemy(int index, bool sinking)
+    {
+        return new EnemyState { Index = (byte)index, Sub = Somewhere(), Damage = 0.5f, Sinking = sinking };
+    }
+
+    private static void EnemyReports()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        guest.SendMission(6);
+        host.Guest.SendMission(6);
+        EnemyReport full = new EnemyReport { TimeMs = 77, GuestCommands = 0xF0, Enemies = new EnemyState[8] };
+        for (int i = 0; i < 8; i++)
+        {
+            full.Enemies[i] = Enemy(i, i == 3);
+        }
+        host.Guest.SendEnemies(full);
+        Check(Until(() => guest.PeerEnemiesCount == 1, host.Update, guest.Update), "a full report fits in a message");
+        EnemyState got = guest.PeerEnemies.Enemies[3];
+        Check(guest.PeerEnemies.GuestCommands == 0xF0 && got.Index == 3 && got.Sinking && got.Damage == 0.5f
+            && got.Sub.TimeMs == 77 && got.Sub.X == 10.5f && got.Sub.Speed == 1f, "values");
+        guest.SendBattleWon(2);
+        Check(Until(() => host.Guest.TakeBattleWon() == 2, host.Update, guest.Update), "result arrives");
+        Check(host.Guest.TakeBattleWon() == 0, "only once");
+
+        byte[] twice = new EnemyReport { Enemies = new[] { Enemy(1, false), Enemy(1, false) } }.Pack();
+        Refused(() => EnemyReport.Unpack(twice));
+        Refused(() => EnemyReport.Unpack(new byte[4]));
+        Refused(() => EnemyReport.Unpack(new byte[EnemyReport.MaxSize + EnemyState.Size]));
+        Refused(() => EnemyReport.Unpack(new byte[6]));
+        foreach (int[] bad in new[] { new[] { 5, 8 }, new[] { 34, 7 }, new[] { 35, 4 }, new[] { 40, 2 } })
+        {
+            byte[] body = new EnemyReport { Enemies = new[] { Enemy(1, false) } }.Pack();
+            body[bad[0]] = (byte)bad[1];
+            Refused(() => EnemyReport.Unpack(body));
+        }
+
+        guest.SendEnemies(new EnemyReport { GuestCommands = 1, Enemies = new EnemyState[0] });
+        Check(Until(() => host.Guest == null, host.Update) && Log.Exists(l => l.Contains("only the host decides")),
+            "a guest cannot take enemies");
+        host.Stop();
+    }
+
+    private static void HostWinsAlone()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        host.Guest.SendBattleWon(1);
+        Check(Until(() => guest.Closed, host.Update, guest.Update)
+            && guest.CloseReason.Contains("unexpected battle result"), "only a guest reports a win");
+        host.Stop();
+    }
+
+    /// <summary>The simulated friend escorts the host, and its torpedo reaches the enemy, not the host.</summary>
+    private static void SimulatedFriendHelps()
+    {
+        HostedSession host = Host();
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => 7, () => 8);
+        Lobby lobby = new Lobby(true);
+        BattleSettings battle = new BattleSettings { Map = 3, Battle = 1, Battles = 1, Enemies = new byte[] { 5 } };
+        lobby.SetUp(battle);
+        Check(Until(() => lobby.CanStart, () => now += 0.1, host.Update, friend.Update,
+            () => lobby.Update(host.Guest, true)), "ready");
+        Session session = host.Guest;
+        session.SendMission(6);
+        SubState me = Somewhere();
+        EnemyState enemy = Enemy(0, false);
+        enemy.Sub.X = me.X + 50;
+        bool reached = false;
+        bool ownPassed = true;
+        for (int i = 0; i < 6000 && !reached; i++)
+        {
+            now += 0.1;
+            me.Z += 0.004f;
+            session.SendState(me);
+            session.SendEnemies(new EnemyReport { TimeMs = (uint)(now * 1000), Enemies = new[] { enemy } });
+            WeaponState mine = new WeaponState
+            {
+                Id = 1, Type = 7, X = session.PeerState.X, Y = Math.Max(900f, session.PeerState.Y), Z = session.PeerState.Z,
+                Flags = WeaponFlags.Searching,
+            };
+            session.SendWeapons(new[] { mine });
+            friend.Update();
+            host.Update();
+            CombatEvent e;
+            while (session.TryNextEvent(out e))
+            {
+                ownPassed &= e.Kind != Kind.WeaponGone;
+            }
+            foreach (WeaponState weapon in session.PeerWeapons)
+            {
+                Check((weapon.Flags & WeaponFlags.Homing) == 0, "it is not after the host");
+                reached |= Math.Abs(weapon.X - enemy.Sub.X) < 1 && Math.Abs(weapon.Z - enemy.Sub.Z) < 1;
+            }
+        }
+        Check(reached, "its torpedo reaches the enemy");
+        Check(ownPassed, "the host's own torpedo does not hit it");
+        SubState at = session.PeerState;
+        Check(Math.Abs(at.X - me.X) + Math.Abs(at.Z - me.Z) < 25, "it stays close");
+        friend.Stop();
+        host.Stop();
     }
 
     private static void BadPositions()
@@ -893,6 +1102,21 @@ internal static class NetTests
         using (Router router = new Router { Description = "<service>" + new string('x', 1000000) })
         {
             Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "huge answer, was " + opener.State);
+        }
+    }
+
+    private static void SlowRouterAnswer()
+    {
+        // Within the size limit, but made to keep a careless search busy for minutes.
+        StringBuilder text = new StringBuilder();
+        while (text.Length < 200000)
+        {
+            text.Append("<service>");
+        }
+        using (Router router = new Router { Description = text.ToString() })
+        {
+            PortOpener opener;
+            Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "was " + opener.State);
         }
     }
 

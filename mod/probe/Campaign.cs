@@ -18,18 +18,15 @@ namespace CWMultiplayer.Probe
         }
 
         private readonly ConfigEntry<string> saved;
-        private readonly Action<string> report;
         private List<Opponents> choices;
-        private bool loading;
-        private bool comeBack;
+        private BattleSettings next; // Worked out once, because the lobby asks for it all the time.
         private int sub = -1;
         private string savedSub; // By name, because the game's lists are not loaded yet when this is read.
 
         internal CampaignSettings Settings = new CampaignSettings { Battles = 5, Enemies = 1, Difficulty = 1, Growing = true };
 
-        internal Campaign(ConfigFile file, Action<string> report)
+        internal Campaign(ConfigFile file)
         {
-            this.report = report;
             saved = file.Bind("Campaign", "Progress", string.Empty,
                 "Written by the mod: your custom campaign and how far you have got.");
             Read(saved.Value);
@@ -37,9 +34,6 @@ namespace CWMultiplayer.Probe
 
         /// <summary>A campaign has been started and not given up. It may be finished.</summary>
         internal bool Started { get; private set; }
-
-        /// <summary>The player is in one of its battles.</summary>
-        internal bool Fighting { get; private set; }
 
         /// <summary>What happened in the last battle, for the campaign's page.</summary>
         internal string LastResult { get; private set; }
@@ -85,125 +79,59 @@ namespace CWMultiplayer.Probe
             Save();
         }
 
-        internal BattlePlan NextBattle()
-        {
-            CampaignSettings settings = Settings;
-            settings.Map = (ushort)(Duels.Maps.Exists(map => map.Number == settings.Map) ? settings.Map : 0);
-            List<int> pool = new List<int>();
-            for (int i = 0; i < Duels.Subs.Count; i++)
-            {
-                if (Choice.Includes(Duels.Subs[i]))
-                {
-                    pool.Add(i);
-                }
-            }
-            // The loudest are the easiest to find. Equal ones keep a fixed order.
-            pool.Sort((a, b) => Duels.Subs[a].Noise != Duels.Subs[b].Noise
-                ? Duels.Subs[b].Noise.CompareTo(Duels.Subs[a].Noise) : a.CompareTo(b));
-            return BattlePlan.For(settings, settings.Cleared, Duels.Maps.ConvertAll(map => (ushort)map.Number).ToArray(),
-                pool.ToArray(), Duels.Times.Length, Duels.Weathers.Length, Duels.Seas.Length, Duels.Layers.Length);
-        }
-
-        internal void StartBattle()
+        /// <summary>The battle to fight next, or one without a map when there is none.</summary>
+        internal BattleSettings NextBattle()
         {
             if (!Started || Settings.Finished || Duels.Maps.Count == 0 || Duels.Subs.Count == 0)
             {
-                return;
+                return new BattleSettings();
             }
-            try
+            if (next.Map == 0)
             {
-                BattlePlan plan = NextBattle();
-                report("Battle " + (Settings.Cleared + 1) + " of " + Settings.Battles + ": "
-                    + Count(plan.Enemies.Length) + ", " + Difficulty.Names[Settings.Difficulty] + ", "
-                    + MapName(plan.Scene.Map) + ".");
-                Difficulty.Use(Settings.Difficulty);
-                loading = true;
-                Duels.Start(plan.Scene, Duels.Subs[Sub].Prefab,
-                    Array.ConvertAll(plan.Enemies, enemy => Duels.Subs[enemy].Prefab));
+                CampaignSettings settings = Settings;
+                settings.Map = (ushort)(Duels.Maps.Exists(map => map.Number == settings.Map) ? settings.Map : 0);
+                List<byte> pool = new List<byte>();
+                for (int i = 0; i < Duels.Subs.Count; i++)
+                {
+                    if (Choice.Includes(Duels.Subs[i]))
+                    {
+                        pool.Add((byte)i);
+                    }
+                }
+                // The loudest are the easiest to find. Equal ones keep a fixed order.
+                pool.Sort((a, b) => Duels.Subs[a].Noise != Duels.Subs[b].Noise
+                    ? Duels.Subs[b].Noise.CompareTo(Duels.Subs[a].Noise) : a.CompareTo(b));
+                next = settings.NextBattle(Duels.Maps.ConvertAll(map => (ushort)map.Number).ToArray(), pool.ToArray(),
+                    Duels.Times.Length, Duels.Weathers.Length, Duels.Seas.Length, Duels.Layers.Length);
             }
-            catch (Exception e)
-            {
-                ProbePlugin.Log.LogError("campaign: could not start the battle: " + e);
-                report("The battle could not be started.");
-                CancelLoading();
-            }
+            return next;
         }
 
-        /// <summary>The player went back to the menu before the battle began.</summary>
-        internal void CancelLoading()
+        /// <summary>Counts a battle as won. Returns false if it was counted before or is not the next one.</summary>
+        internal bool Won(int battle)
         {
-            if (loading)
+            if (!Started || Settings.Finished || battle != Settings.Cleared + 1)
             {
-                loading = false;
-                Duels.Loaded();
-                Difficulty.GiveBack();
+                return false;
             }
+            Settings.Cleared++;
+            LastResult = Settings.Finished ? "Every enemy is sunk. You won the campaign!"
+                : "Battle " + battle + " of " + Settings.Battles + " is won. All enemies are sunk.";
+            Save();
+            return true;
         }
 
-        /// <summary>A mission has loaded. Returns true if it is this campaign's battle.</summary>
-        internal bool BattleLoaded()
+        /// <param name="friend">The friend who is still fighting it, or null.</param>
+        internal void Lost(int battle, string friend)
         {
-            Fighting = comeBack = loading;
-            loading = false;
-            return Fighting;
-        }
-
-        /// <summary>Watches the battle, and says so when it is decided.</summary>
-        internal void Update(MatchEnd ending)
-        {
-            Vessel player = RemoteSub.Player;
-            if (!Fighting || ending.Active || player == null)
-            {
-                return;
-            }
-            string battle = "Battle " + (Settings.Cleared + 1) + " of " + Settings.Battles;
-            if (player.isSinking)
-            {
-                LastResult = battle + " was lost. You can try it again.";
-                ending.Begin(false, "YOU SUNK", LastResult);
-            }
-            else if (AllEnemiesSunk())
-            {
-                Settings.Cleared++;
-                Save();
-                LastResult = Settings.Finished ? "Every enemy is sunk. You won the campaign!"
-                    : battle + " is won. All enemies are sunk.";
-                ending.Begin(true, Settings.Finished ? "CAMPAIGN WON" : "YOU WIN", LastResult);
-            }
-        }
-
-        internal void LeaveBattle()
-        {
-            Fighting = false;
-            Difficulty.GiveBack();
-        }
-
-        /// <summary>True once after a battle, when the menu should open the campaign's page by itself.</summary>
-        internal bool TakeComeBack()
-        {
-            bool back = comeBack;
-            comeBack = false;
-            return back;
+            LastResult = friend != null
+                ? "You were sunk in battle " + battle + ". It is won if " + friend + " sinks the remaining enemies."
+                : "Battle " + battle + " of " + Settings.Battles + " was lost. You can try it again.";
         }
 
         internal static string Count(int enemies)
         {
             return enemies == 1 ? "1 enemy sub" : enemies + " enemy subs";
-        }
-
-        private static bool AllEnemiesSunk()
-        {
-            bool any = false;
-            foreach (Vessel vessel in GameDataManager.enemyvesselsonlevel)
-            {
-                // A sunk sub stays in the list. One that is gone means that the game is clearing the battle away.
-                if (vessel == null || vessel.whichNavy == 1 && !vessel.isSinking)
-                {
-                    return false;
-                }
-                any |= vessel.whichNavy == 1;
-            }
-            return any;
         }
 
         private Opponents Choice { get { return Choices[Settings.Opponents < Choices.Count ? Settings.Opponents : 0]; } }
@@ -239,6 +167,7 @@ namespace CWMultiplayer.Probe
 
         private void Save()
         {
+            next = new BattleSettings();
             saved.Value = !Started ? string.Empty
                 : BitConverter.ToString(Settings.Pack()).Replace("-", string.Empty) + " " + Duels.Subs[Sub].Prefab;
         }
