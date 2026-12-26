@@ -27,9 +27,9 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
-            FileHash, RouterOpens, RouterProblems, PublicAddresses,
+            FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
         {
             Log.Clear();
@@ -105,6 +105,10 @@ internal static class NetTests
         JoinCode read;
         Check(JoinCode.TryParse("  " + text.ToLower().Replace("-", " ") + "\n", out read), "should parse");
         Check(read.Address.Equals(code.Address) && read.Port == 27541 && Wire.SameBytes(read.Secret, Secret), "same content");
+        foreach (string nobody in new[] { "0.0.0.0", "224.0.0.1", "255.255.255.255" })
+        {
+            Check(!JoinCode.TryParse(new JoinCode(IPAddress.Parse(nobody), 80, Secret).ToString(), out read), nobody);
+        }
         int accepted = 0;
         for (int i = 0; i < text.Length; i++)
         {
@@ -398,8 +402,9 @@ internal static class NetTests
     {
         public readonly Socket Socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
 
-        public Raw(HostedSession host)
+        public Raw(HostedSession host, string from = "127.0.0.1")
         {
+            Socket.Bind(new IPEndPoint(IPAddress.Parse(from), 0));
             Socket.Connect(IPAddress.Loopback, host.Port);
         }
 
@@ -429,13 +434,27 @@ internal static class NetTests
     {
         HostedSession host = Host();
         List<Raw> silent = new List<Raw>();
-        for (int i = 0; i < HostedSession.MaxConnecting; i++)
+        for (int i = 0; i < HostedSession.MaxPerAddress; i++)
         {
             silent.Add(new Raw(host));
         }
         Until(() => false, host.Update);
         Raw extra = new Raw(host);
         Check(extra.Closes(host), "one too many");
+        // Someone else can still join, over the network or through Steam.
+        Raw other = new Raw(host, "127.0.0.2");
+        other.Send(Wire.PackHello(new byte[32]));
+        Check(Until(() => other.Socket.Available >= 35, host.Update), "another address is answered");
+        FakeSteamLink steam = new FakeSteamLink();
+        for (int i = 0; i < HostedSession.MaxConnecting + 5; i++)
+        {
+            Raw stranger = new Raw(host, "127.0.0." + (3 + i));
+            silent.Add(stranger);
+            host.Update();
+        }
+        Until(() => false, host.Update);
+        host.Add(steam);
+        Check(steam.Alive, "Steam has places of its own");
         now = Session.HandshakeSeconds + 1;
         foreach (Raw visitor in silent)
         {
@@ -443,6 +462,81 @@ internal static class NetTests
         }
         Joined(host);
         host.Stop();
+    }
+
+    private sealed class FakeSteamLink : ILink
+    {
+        public bool Alive { get; private set; }
+
+        public FakeSteamLink() { Alive = true; }
+
+        public void Send(byte[] message) { }
+
+        public bool TryReceive(out byte[] message) { message = null; return false; }
+
+        public void Close() { Alive = false; }
+    }
+
+    private static void ConnectionFlood()
+    {
+        HostedSession host = Host();
+        for (int i = 0; i < 300; i++)
+        {
+            Raw visitor = new Raw(host);
+            visitor.Socket.Send(new byte[] { 0, 0 });
+            Check(visitor.Closes(host), "visitor " + i);
+        }
+        Check(Log.Count > 0 && Log.Count <= 20, "log lines: " + Log.Count);
+        int before = Log.Count;
+        Joined(host);
+        Check(Log.Count == before + 1 && Log[before].Contains("joined"), "the friend is still announced");
+        host.Stop();
+    }
+
+    /// <summary>A friend with the right code whose game sends nonsense in every kind of message.</summary>
+    private static void HostileFriend()
+    {
+        Random random = new Random(4);
+        for (int round = 0; round < 150; round++)
+        {
+            HostedSession host = Host();
+            Channel channel;
+            Raw raw = Intruder(host, out channel);
+            raw.Send(channel.Seal(Kind.Mission, new byte[] { 6, 0, 0, 0 }));
+            for (int i = 0; i < 20; i++)
+            {
+                int[] sizes = { 0, 1, 3, 4, 5, 12, 14, 34, 29, 58, random.Next(0, 490) };
+                byte[] body = new byte[sizes[random.Next(sizes.Length)]];
+                if (random.Next(3) > 0)
+                {
+                    random.NextBytes(body);
+                }
+                try
+                {
+                    raw.Send(channel.Seal((Kind)random.Next(0, 30), body));
+                }
+                catch (SocketException)
+                {
+                    break; // Already thrown out.
+                }
+                host.Update();
+            }
+            host.Update();
+            host.Stop();
+            raw.Socket.Close();
+        }
+    }
+
+    private static void Hidden()
+    {
+        byte[] key = new byte[32], nonce = new byte[32], body = new byte[300], read;
+        Channel host = new Channel(key, nonce, nonce, true), guest = new Channel(key, nonce, nonce, false);
+        byte[] first = host.Seal(Kind.State, body), second = host.Seal(Kind.State, body);
+        Check(BitConverter.ToString(first).IndexOf("00-00-00-00") < 0, "the content shows");
+        Check(!Wire.SameBytes(first, second), "the same content looks the same twice");
+        Check(!Wire.SameBytes(first, guest.Seal(Kind.State, body)), "both directions look the same");
+        Check(guest.Open(first, out read) == Kind.State && Wire.SameBytes(read, body), "opens");
+        Check(guest.Open(second, out read) == Kind.State && Wire.SameBytes(read, body), "opens the next");
     }
 
     private static void BadSizes()
@@ -840,6 +934,21 @@ internal static class NetTests
         using (Router router = new Router { Description = "<service>" + new string('x', 1000000) })
         {
             Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "huge answer, was " + opener.State);
+        }
+    }
+
+    private static void SlowRouterAnswer()
+    {
+        // Within the size limit, but made to keep a careless search busy for minutes.
+        StringBuilder text = new StringBuilder();
+        while (text.Length < 200000)
+        {
+            text.Append("<service>");
+        }
+        using (Router router = new Router { Description = text.ToString() })
+        {
+            PortOpener opener;
+            Check(router.Ask(out opener) == PortOpener.Result.NoRouter, "was " + opener.State);
         }
     }
 

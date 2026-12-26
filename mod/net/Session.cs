@@ -386,14 +386,23 @@ namespace CWMultiplayer.Net
     /// <summary>Waits for a friend, over a direct connection or a link that Steam made.</summary>
     public sealed class HostedSession
     {
-        public const int MaxConnecting = 4;
+        public const int MaxConnecting = 16;
+        public const int MaxPerAddress = 4; // So that one stranger cannot keep everyone else out.
+        private const int AcceptsPerUpdate = 8;
 
         private readonly byte[] secret;
         private readonly Identity me;
         private readonly Func<double> clock;
-        private readonly Action<string> report;
+        private readonly LimitedReports refused;
+        private readonly LimitedReports joinedAndLeft;
         private readonly TcpListener listener;
-        private readonly List<Session> connecting = new List<Session>();
+        private readonly List<Visitor> connecting = new List<Visitor>();
+
+        private struct Visitor
+        {
+            public Session Session;
+            public IPAddress Address; // Null when Steam made the link.
+        }
 
         /// <summary>The friend who joined, or null while waiting.</summary>
         public Session Guest { get; private set; }
@@ -406,7 +415,8 @@ namespace CWMultiplayer.Net
             this.secret = secret;
             this.me = me;
             this.clock = clock;
-            this.report = report;
+            refused = new LimitedReports(report, clock);
+            joinedAndLeft = new LimitedReports(report, clock);
             foreach (int port in new[] { preferredPort, 0 })
             {
                 try
@@ -423,35 +433,55 @@ namespace CWMultiplayer.Net
             }
         }
 
-        /// <summary>Starts the handshake on a new link. Drops it when too many are waiting already.</summary>
+        /// <summary>
+        /// Starts the handshake on a link that Steam made. Strangers on the open port cannot use up the places
+        /// for these. Drops the link when too many are waiting already.
+        /// </summary>
         public void Add(ILink link)
         {
-            if (connecting.Count >= MaxConnecting)
+            Add(link, null, MaxPerAddress);
+        }
+
+        private void Add(ILink link, IPAddress address, int limit)
+        {
+            if (connecting.FindAll(other => Equals(other.Address, address)).Count >= limit)
             {
                 link.Close();
                 return;
             }
-            connecting.Add(new Session(link, true, secret, me, clock));
+            connecting.Add(new Visitor { Session = new Session(link, true, secret, me, clock), Address = address });
+        }
+
+        private void Accept()
+        {
+            // Limited, so that a flood of connections cannot hold up the game.
+            for (int i = 0; i < AcceptsPerUpdate && listener != null && listener.Pending(); i++)
+            {
+                Socket socket = null;
+                try
+                {
+                    socket = listener.AcceptSocket();
+                    IPAddress address = ((IPEndPoint)socket.RemoteEndPoint).Address;
+                    bool full = connecting.FindAll(other => other.Address != null).Count >= MaxConnecting;
+                    Add(new TcpLink(socket), address, full ? 0 : MaxPerAddress);
+                }
+                catch (SocketException)
+                {
+                    // They hung up before we answered.
+                    if (socket != null)
+                    {
+                        socket.Close();
+                    }
+                }
+            }
         }
 
         public void Update()
         {
-            while (listener != null && listener.Pending())
-            {
-                Socket socket;
-                try
-                {
-                    socket = listener.AcceptSocket();
-                }
-                catch (SocketException)
-                {
-                    break; // They hung up before we answered.
-                }
-                Add(new TcpLink(socket));
-            }
+            Accept();
             for (int i = connecting.Count - 1; i >= 0; i--)
             {
-                Session session = connecting[i];
+                Session session = connecting[i].Session;
                 session.SeatTaken = Guest != null;
                 session.Update();
                 if (session.Closed || session.Connected)
@@ -460,12 +490,12 @@ namespace CWMultiplayer.Net
                 }
                 if (session.Closed)
                 {
-                    report(session.CloseReason);
+                    refused.Add(session.CloseReason);
                 }
                 else if (session.Connected)
                 {
                     Guest = session;
-                    report(session.Peer.Name + " joined.");
+                    joinedAndLeft.Add(session.Peer.Name + " joined.");
                 }
             }
             if (Guest != null)
@@ -473,7 +503,7 @@ namespace CWMultiplayer.Net
                 Guest.Update();
                 if (Guest.Closed)
                 {
-                    report(Guest.CloseReason);
+                    joinedAndLeft.Add(Guest.CloseReason);
                     Guest = null;
                 }
             }
@@ -485,9 +515,9 @@ namespace CWMultiplayer.Net
             {
                 listener.Stop();
             }
-            foreach (Session session in connecting)
+            foreach (Visitor visitor in connecting)
             {
-                session.Leave();
+                visitor.Session.Leave();
             }
             connecting.Clear();
             if (Guest != null)
@@ -495,6 +525,41 @@ namespace CWMultiplayer.Net
                 Guest.Leave();
                 Guest = null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Passes messages on until they come too fast. Others decide how often they connect, and must not be able
+    /// to fill the log file or cover up the messages the player needs to see.
+    /// </summary>
+    internal sealed class LimitedReports
+    {
+        private const double Burst = 20;
+        private const double SecondsPerReport = 10;
+
+        private readonly Action<string> report;
+        private readonly Func<double> clock;
+        private double allowance = Burst;
+        private double last;
+
+        internal LimitedReports(Action<string> report, Func<double> clock)
+        {
+            this.report = report;
+            this.clock = clock;
+            last = clock();
+        }
+
+        internal void Add(string text)
+        {
+            double now = clock();
+            allowance = Math.Min(Burst, allowance + (now - last) / SecondsPerReport);
+            last = now;
+            if (allowance < 1)
+            {
+                return;
+            }
+            allowance -= 1;
+            report(allowance < 1 ? text + " There are many of these, so some are not shown." : text);
         }
     }
 }
