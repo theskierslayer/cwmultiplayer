@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.8.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.9.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -87,8 +87,25 @@ They compile `mod/net` with desktop Mono, which has more functions than the game
 ### Hook check
 
 `tools/HookCheck.cs` attaches every hook to a copy of `Assembly-CSharp.dll` and compiles every method of the mod against it. It finds hooks
-and fields that are missing from a game version. Run it for the plain game and for DotMod, from a folder that holds the built mod, the
-BepInEx core files and that game's `Managed` files. It ends with `ALL OK` or the number that failed.
+and fields that are missing from a game version.
+
+Make one folder for the plain game and one for DotMod. Put in each:
+
+- the built `CWMultiplayer.Probe.dll`, the same one in both
+- every file from `BepInEx/core`
+- from that game's `ColdWaters_Data/Managed`: `Assembly-CSharp.dll`, `Assembly-CSharp-firstpass.dll`, `UnityEngine.dll`, `UnityEngine.UI.dll` and
+  `UnityEngine.Networking.dll`
+- for DotMod also its `INIFileParser.dll`
+
+Then run this in each folder:
+
+```sh
+mcs -langversion:6 -out:HookCheck.exe -r:CWMultiplayer.Probe.dll -r:0Harmony.dll \
+  -r:Assembly-CSharp.dll -r:UnityEngine.dll <repository>/tools/HookCheck.cs
+mono HookCheck.exe
+```
+
+It ends with `ALL OK` or the number that failed.
 
 ### In the game
 
@@ -105,6 +122,7 @@ Nothing here can test the game itself, Steam or a real router. After a change to
 ProbePlugin ── starts everything, calls it each frame
  ├─ Hooks          attaches to the game's functions
  ├─ MainMenu       the Multiplayer entry and page
+ ├─ Depths         published test and crush depths, also in single player
  ├─ DepthAlarm     depth warning, also in single player
  ├─ SteamFriends   invites and links through Steam ── SteamApi (functions of steam_api.dll)
  └─ Multiplayer    one session and the mission in it
@@ -148,6 +166,7 @@ such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key 
 | `RemoteSub.cs` | Takes the enemy sub from the AI and moves it |
 | `SharedWeapons.cs` | Reports own weapons, and shows copies of the friend's |
 | `MatchEnd.cs` | Shows the result for 8 seconds and leaves the battle |
+| `Depths.cs` | Puts published depths in place of the game's, in memory. The figures and sources are in [Diving depths](depths.md). |
 | `DepthAlarm.cs` | Depth warning and its sound |
 | `SteamFriends.cs`, `SteamApi.cs` | Steam lobby, invites and P2P packets, using our own `steam_api.dll` |
 
@@ -163,7 +182,7 @@ stop the rest. The table is in `ProbePlugin.cs`.
 
 | Game function | Hook | Why |
 |---|---|---|
-| `LevelLoadManager.LoadLevel` | after | A mission is loaded: take over the enemy sub |
+| `LevelLoadManager.LoadLevel` | after | A mission is loaded: set the crush depths and take over the enemy sub |
 | `VesselMovement.MoveVessel`, `TranslateShipForward` | instead | The friend's sub is moved by us |
 | `PlayerFunctions.SetTimeCompression` | instead | Time compression cannot be switched on in a shared mission |
 | `Enemy_Torpedo.FireTorpedo` | instead | The game must not fire for the friend's sub |
@@ -192,7 +211,7 @@ stop the rest. The table is in `ProbePlugin.cs`.
 
 DotMod replaces `Assembly-CSharp.dll`, so the mod must not replace it too, and must fit both versions of the code.
 
-- Build against either one, but run the hook check against both.
+- Build the released file against the plain game. Build against DotMod too, to see that it compiles, and run the hook check on the released file for both.
 - Where they differ, look things up by name while the game runs. `SharedWeapons.ModelOf` does so for `weaponObject`, a field in the plain game and a property in DotMod.
 - Hooks are found by name only, because `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod.
 - DotMod keeps single missions in `missions/single/`. `Duels.LoadMaps` handles both.
@@ -227,6 +246,12 @@ Each of these has already gone wrong once, or is easy to get wrong.
 2. Return `true` from a prefix to let the game's own function run.
 3. Run the hook check for the plain game and for DotMod.
 
+**Change or add a sub's depths**
+
+1. Change its line in the `Depths` constructor. Subs are listed by class, so `usn_99_ssn_seawolf` is `seawolf`.
+2. Change the same figures and the source in [Diving depths](depths.md).
+3. Start the game and read the `depths:` line in the log. It names the subs that still have the game's own depths.
+
 **Add a lobby setting**
 
 1. Add it to `DuelSettings`, including `Same` and `Size`, and to `LobbyState.Pack` and `Unpack`.
@@ -235,15 +260,18 @@ Each of these has already gone wrong once, or is easy to get wrong.
 
 ## Make a test zip
 
-The zip has the game folder's layout, so players extract it straight into the game folder:
+There is no script for this yet. The zip has the game folder's layout, so players extract it straight into the game folder. Zip the contents
+of your folder, not the folder itself:
 
 | File | From |
 |---|---|
-| `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx/core/` | BepInEx 5.4.23.2, x86 |
-| `BepInEx/config/BepInEx.cfg` | Ours. It starts BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. |
+| `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx/core/` | BepInEx 5.4.23.2 for Windows x86, without its changelog |
+| `BepInEx/config/BepInEx.cfg` | Ours. It starts BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without it, BepInEx does not start in this old Unity. |
 | `BepInEx/plugins/CWMultiplayer/CWMultiplayer.Probe.dll` | The build |
-| `BepInEx/plugins/CWMultiplayer/steam_api.dll` | Valve's Steamworks SDK 1.57, 32-bit |
+| `BepInEx/plugins/CWMultiplayer/steam_api.dll` | Valve's file (Steamworks SDK 1.57), unchanged, from the Windows-x86 folder of the `Steamworks.NET-Standalone_20.2.0.zip` release |
 | `CWMultiplayer-README.txt` | Short instructions for players |
+
+The SHA-256 of that `steam_api.dll` is `df431862608823f54df423428296273e1ca65c9928fa93633b882fe1c3d7d153`.
 
 Before you make one:
 
@@ -256,8 +284,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 ## Not finished
 
 - **Missiles** are not shared.
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, and the match ending.
-- **Campaign against computer subs** and **published test and crush depths** are being built. They get their own sections here when they are in.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, and the new diving depths.
+- **Campaign against computer subs** is being built. It gets its own section here when it is in.
 - **Installer.** Players still extract a zip by hand.
 - **Many weapons at once.** Only the first 12 torpedoes and decoys a player has in the water are shared.
 

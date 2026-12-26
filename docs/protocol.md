@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 4, used by mod versions 0.7.0 to 0.8.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 4, used by mod versions 0.7.0 to 0.9.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)

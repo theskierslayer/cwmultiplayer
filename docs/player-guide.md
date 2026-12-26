@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.8.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
+This guide covers test version 0.9.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
 You can also [test it alone](#test-alone) against a simulated friend.
 
 - [What you need](#what-you-need)
@@ -150,6 +150,10 @@ The game crushes a sub that goes too deep, without warning. The mod adds one, in
 
 Damage makes the crush depth shallower, and the warning takes that into account.
 
+Since 0.9.0 the depths themselves are different too, in every mission. The mod uses published test and crush depths instead of the game's, and the crush
+depth no longer varies by chance. [Diving depths](depths.md) lists them for each sub, with sources. Real limits are secret, so these are
+estimates. A sub that is not on the list keeps the game's own depths.
+
 ## DotMod
 
 The mod works with and without DotMod. It was checked with DotMod 0.4c.
@@ -230,13 +234,13 @@ The mod does not write the join code or Steam IDs to it.
 
 - Two players only, one against the other.
 - Missiles, surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: a second real player, joining by code from another PC, and opening a router port. The
+- These have not been tried in the real game yet: the match ending, the new diving depths, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.
 - Only Windows has been tried.
 
-Being built now, and not in this version: a campaign against computer subs, alone or together, and test and crush depths closer to published figures.
+Being built now, and not in this version: a campaign against computer subs, alone or together.
 
 ## Privacy and safety
 
