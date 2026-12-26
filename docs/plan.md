@@ -25,6 +25,8 @@ Checked against Steam version 1.15g (Unity 5.4.0f3, 32-bit) and DotMod `main` at
 DotMod replaces the game's `Assembly-CSharp.dll`. If we did that too, only one of the two could be installed.
 We therefore change no game files and attach hooks at run time.
 
+- Test installs use `tools/dotmod`, which pins DotMod to one checked commit, backs up the plain code file and can restore it.
+  Do not install older DotMod versions: before 0.4c they held code that could delete the game folder, according to DotMod's release notes.
 - Some functions differ. `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod, so such calls need a small adapter.
 - Both players must run the same game code and data. The server compares them and refuses a mismatch with a clear message.
 - DotMod's player surface ships and helicopters are out of scope for the first version.
