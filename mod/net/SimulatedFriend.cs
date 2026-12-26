@@ -100,7 +100,7 @@ namespace CWMultiplayer.Net
         {
             this.clock = clock;
             this.arsenal = arsenal;
-            Identity me = new Identity("Simulated friend", host.GameCode, host.GameData);
+            Identity me = new Identity("Simulated friend", host.GameCode, host.GameData, host.Packs);
             session = new Session(new TcpLink(IPAddress.Loopback, port), false, secret, me, clock);
         }
 

@@ -155,6 +155,8 @@ namespace CWMultiplayer.Game
             {
                 campaignPage = true;
             }
+            GUILayout.Space(16f);
+            GUILayout.Label("You and your friend need the same modpacks. Yours: " + match.Installed);
         }
 
         private void DrawCampaign(Campaign campaign, bool alone)

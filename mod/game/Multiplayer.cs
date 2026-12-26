@@ -26,6 +26,8 @@ namespace CWMultiplayer.Game
         private readonly byte[] gameCode = typeof(Vessel).Module.ModuleVersionId.ToByteArray();
         private volatile byte[] gameData;
         private volatile string gameDataError;
+        private volatile string installed = "still being read";
+        private Modpack[] packs; // Set before gameData.
         private HostedSession hosted;
         private PortOpener opener;
         private byte[] secret;
@@ -71,7 +73,9 @@ namespace CWMultiplayer.Game
             {
                 try
                 {
-                    gameData = GameFiles.Hash(assets);
+                    byte[] hash = GameFiles.Hash(assets, out packs);
+                    installed = string.Join(", ", Array.ConvertAll(packs, pack => pack.ToString()));
+                    gameData = hash; // Last, because it says that the rest is ready.
                 }
                 catch (Exception e)
                 {
@@ -81,6 +85,9 @@ namespace CWMultiplayer.Game
             reader.IsBackground = true;
             reader.Start();
         }
+
+        /// <summary>What this game has installed, for the player to compare. </summary>
+        internal string Installed { get { return installed; } }
 
         internal bool Hosting { get { return hosted != null; } }
 
@@ -825,7 +832,8 @@ namespace CWMultiplayer.Game
                 report(gameDataError ?? "Still reading the game's data files. Try again in a few seconds.");
                 return false;
             }
-            me = new Identity(steam.MyName, gameCode, gameData);
+            Log.Info("Modpacks: " + installed);
+            me = new Identity(steam.MyName, gameCode, gameData, packs);
             return true;
         }
 
