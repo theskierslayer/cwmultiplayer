@@ -30,9 +30,9 @@ public static class HookCheck
             foreach (MethodInfo m in type.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Static
                 | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             {
-                if ((m.Attributes & MethodAttributes.PinvokeImpl) != 0)
+                if (m.GetMethodBody() == null || m.ContainsGenericParameters)
                 {
-                    continue; // Windows-only calls cannot be resolved here.
+                    continue; // Nothing to compile: Windows calls, delegates and unfilled generics.
                 }
                 try
                 {

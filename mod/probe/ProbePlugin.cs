@@ -13,7 +13,7 @@ namespace CWMultiplayer.Probe
     /// enemy sub away from the AI and drive it (F11), that Steam invites open (main menu, Multiplayer), and
     /// where fired torpedoes are aimed.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.3.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.3.1")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
