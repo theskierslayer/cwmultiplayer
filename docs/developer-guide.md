@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.13.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.13.1. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -251,6 +251,7 @@ With a friend:
 
 - **The host sends the finished battle** in the lobby, enemies included, so the guest's game does not work anything out.
 - **The friend's sub** is one more vessel at the end of the enemy list. `RemoteSub.TakeComrade` moves it to another side, so that it is no enemy.
+  `RemoteSub.MarkComrade` marks it on the map every frame, because the game reports it like any other contact and can even make it the target.
 - **Each enemy has one commander.** The game's AI can only hunt the player of its own game. So each enemy runs on the AI of one of the two games, and is a `Puppet` in the
   other. That game also works out its damage. `EnemySubs.Divide` runs on the host: it splits them evenly at first, and later moves an undamaged enemy to the player who is
   much closer, at most every 30 seconds.

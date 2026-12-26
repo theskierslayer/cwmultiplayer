@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.13.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.13.1. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -95,8 +95,12 @@ something differs, the message says what. Some mod versions can connect but beha
 
 ## Set up the duel in the lobby
 
-The lobby opens as soon as you are connected. At the top, the host chooses what to **Play**: a duel against each other, or a
-[campaign on one side](#with-a-friend).
+The lobby opens as soon as you are connected. At the top, the host chooses what to **Play**:
+
+- **Duel: fight each other**
+- **Campaign: both against the computer**, where you cannot hit each other. See [With a friend](#with-a-friend).
+
+The rest of this part is about the duel.
 
 | Setting | Who picks it | Choices |
 |---|---|---|
@@ -171,18 +175,20 @@ give it up and make a new one.
 
 ### With a friend
 
-1. Host a session, let your friend join, and set **Play** to **Campaign on one side**.
+1. Host a session, let your friend join, and set **Play** to **Campaign: both against the computer**.
 2. Make a campaign or go on with your own. It is always the host's campaign, and the host keeps the progress.
 3. Your friend picks a sub and presses **Ready**. Then press **Start game**.
 
 You start about 600 yards apart. A line on the screen shows how many enemies are left, and your friend's bearing, distance and damage.
 
-- Your torpedoes do not go after your friend, and your friend's cannot hurt you.
+- You cannot hit each other. Your weapons pass your friend's sub, and theirs pass yours.
+- On the map, your friend's sub has your own color and "friend" after its contact name. If you select it as your target, a box says that it is on your side.
 - Each enemy hunts one of you, and can turn to the other.
 - If one of you is sunk or leaves the battle, the other fights on alone. If they then sink every enemy, the battle still counts as won.
 - If your friend leaves the session, you also fight on alone.
 
-To try this without a friend, use the [simulated friend](#test-alone). It stays close to you and fires at the enemies, but no enemy hunts it.
+To try this without a friend, use the [simulated friend](#test-alone). It stays close to you and fires at the enemies, but no enemy hunts it. You cannot hit it here either, so choose
+the duel to practice shooting at it.
 
 ## Test alone
 
@@ -292,6 +298,7 @@ version, install the dev version with the same number over it, and make the prob
 
 | Problem | What to try |
 |---|---|
+| Your weapons do not hit your friend, or the simulated friend | You are in a campaign, where you are on the same side. Choose the duel in the lobby to fight each other. |
 | **Start game** stays off | The guest must press **Ready** and keep the lobby open. |
 | "Your game does not have the map ..." | Pick another map, and check that you both have the same DotMod. |
 | "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
