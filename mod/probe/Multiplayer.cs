@@ -16,6 +16,7 @@ namespace CWMultiplayer.Probe
         private const int SingleMissions = 1000;
         private const int Training = 2000;
         private const int CustomDuels = 3000;
+        private const int NotShared = -1;
 
         private readonly Action<string> report;
         private readonly SteamFriends steam;
@@ -31,6 +32,7 @@ namespace CWMultiplayer.Probe
         private Lobby lobby = new Lobby(true);
         private bool wasBackground;
         private bool startPressed;
+        private bool battlePressed;
         private int mission;
         private int warnedMission;
         private float nextSend;
@@ -39,8 +41,11 @@ namespace CWMultiplayer.Probe
         private bool fought; // Both players have been in this battle together.
         private readonly MatchEnd ending = new MatchEnd();
 
-        internal Multiplayer(Action<string> report, SteamFriends steam)
+        internal readonly Campaign Campaign;
+
+        internal Multiplayer(Action<string> report, SteamFriends steam, Campaign campaign)
         {
+            Campaign = campaign;
             this.report = report;
             this.steam = steam;
             steam.FriendArrived = link => { if (hosted != null) { hosted.Add(link); } else { link.Close(); } };
@@ -205,7 +210,7 @@ namespace CWMultiplayer.Probe
 
         internal void MissionLoaded()
         {
-            mission = Duels.Loading != 0 ? CustomDuels + Duels.Loading : CurrentMission();
+            mission = Campaign.BattleLoaded() ? NotShared : Duels.Loading != 0 ? CustomDuels + Duels.Loading : CurrentMission();
             Duels.Loaded();
             warnedMission = 0;
             announcedTo = null;
@@ -269,9 +274,19 @@ namespace CWMultiplayer.Probe
                 ending.Cancel(); // The player was quicker.
                 LeaveMission();
             }
+            if (BackInMenu())
+            {
+                Campaign.CancelLoading();
+            }
+            Campaign.Update(ending);
             if (ending.Update())
             {
                 LeaveMission();
+            }
+            if (battlePressed)
+            {
+                battlePressed = PageOpen = false;
+                Campaign.StartBattle();
             }
             Exchange();
             Gather();
@@ -281,6 +296,7 @@ namespace CWMultiplayer.Probe
         {
             mission = 0;
             fought = false;
+            Campaign.LeaveBattle();
             RemoteSub.Forget();
             SharedWeapons.Forget();
             announcedTo = null; // Tells the friend.
@@ -314,6 +330,12 @@ namespace CWMultiplayer.Probe
             startPressed = true;
         }
 
+        /// <summary>The same for the next battle of the campaign.</summary>
+        internal void StartBattle()
+        {
+            battlePressed = true;
+        }
+
         private void Load()
         {
             LobbyState mine = lobby.Mine;
@@ -326,7 +348,7 @@ namespace CWMultiplayer.Probe
             PageOpen = false;
             report("Starting: " + Duels.SubAt(mine.Sub).Name + " against " + Duels.SubAt(friendSub).Name + ", "
                 + Duels.Find(mine.Duel).Name + ".");
-            Duels.Start(mine.Duel, mine.Sub, friendSub);
+            Duels.Start(mine.Duel, Duels.SubAt(mine.Sub).Prefab, Duels.SubAt(friendSub).Prefab);
         }
 
         /// <summary>Moves the friend's sub. Runs with the game's own movement.</summary>
@@ -513,13 +535,13 @@ namespace CWMultiplayer.Probe
                 && ui.menuSystem[0].activeInHierarchy;
         }
 
-        /// <summary>A number both games agree on, or -1 for a mission that cannot be shared.</summary>
+        /// <summary>A number both games agree on, or NotShared for a mission that cannot be shared.</summary>
         private static int CurrentMission()
         {
             int number = UIFunctions.globaluifunctions.missionmanager.currentMission;
             return GameDataManager.trainingMode ? Training + number
                 : GameDataManager.missionMode ? SingleMissions + number
-                : -1;
+                : NotShared;
         }
     }
 }

@@ -29,7 +29,7 @@ internal static class NetTests
         {
             JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
-            FileHash, RouterOpens, RouterProblems, PublicAddresses,
+            Campaigns, FileHash, RouterOpens, RouterProblems, PublicAddresses,
         })
         {
             Log.Clear();
@@ -511,6 +511,59 @@ internal static class NetTests
         host.Stop();
     }
 
+    private static void Campaigns()
+    {
+        CampaignSettings campaign = new CampaignSettings
+        {
+            Battles = 6, Enemies = 2, Difficulty = 0, Growing = true, Opponents = 300, Map = 0, Seed = -5, Cleared = 4,
+        };
+        CampaignSettings read = CampaignSettings.Unpack(campaign.Pack());
+        Check(read.Equals(campaign), "same after packing");
+        Check(!read.Finished && read.EnemiesIn(3) == 5 && read.EnemiesIn(19) == CampaignSettings.MaxEnemies, "numbers");
+        foreach (int[] bad in new[]
+        {
+            new[] { 0, 2 }, new[] { 1, 0 }, new[] { 1, 21 }, new[] { 2, 0 }, new[] { 2, 9 }, new[] { 3, 4 },
+            new[] { 4, 7 }, new[] { 5, 2 },
+        })
+        {
+            byte[] body = campaign.Pack();
+            body[bad[0]] = (byte)bad[1];
+            Refused(() => CampaignSettings.Unpack(body));
+        }
+        Refused(() => CampaignSettings.Unpack(new byte[CampaignSettings.Size - 1]));
+
+        ushort[] maps = { 1, 5, 9, 12, 30, 31 };
+        int[] pool = { 40, 41, 42, 43, 44, 45, 46, 47, 48, 49 }; // The easiest first.
+        List<ushort> seen = new List<ushort>();
+        for (byte difficulty = 0; difficulty < 4; difficulty++)
+        {
+            campaign.Difficulty = difficulty;
+            for (int battle = 0; battle < campaign.Battles; battle++)
+            {
+                BattlePlan plan = BattlePlan.For(campaign, battle, maps, pool, 4, 5, 6, 7);
+                BattlePlan again = BattlePlan.For(campaign, battle, maps, pool, 4, 5, 6, 7);
+                Check(plan.Scene.Same(again.Scene) && string.Join(",", Array.ConvertAll(plan.Enemies, e => e.ToString()))
+                    == string.Join(",", Array.ConvertAll(again.Enemies, e => e.ToString())), "the same for both players");
+                Check(plan.Enemies.Length == battle + 2, "enemies");
+                Check(plan.Scene.Time < 4 && plan.Scene.Weather < 5 && plan.Scene.Sea < 6 && plan.Scene.Layer < 7, "scene");
+                foreach (int enemy in plan.Enemies)
+                {
+                    Check(Array.IndexOf(pool, enemy) >= 0, "from the pool");
+                    Check(difficulty != 0 || enemy <= 46, "easy enemy " + enemy);
+                    Check(difficulty != 3 || enemy >= 43, "elite enemy " + enemy);
+                }
+                if (difficulty == 0)
+                {
+                    Check(!seen.Contains(plan.Scene.Map), "every battle on another map");
+                    seen.Add(plan.Scene.Map);
+                }
+            }
+        }
+        campaign.Map = 9;
+        Check(BattlePlan.For(campaign, 1, maps, new[] { 3 }, 1, 1, 1, 1).Scene.Map == 9, "chosen map");
+        Check(BattlePlan.For(campaign, 1, maps, new[] { 3 }, 1, 1, 1, 1).Enemies[2] == 3, "one kind of enemy");
+    }
+
     private static void BadPositions()
     {
         foreach (float bad in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, 1e30f, -1e30f, 5001f })
@@ -522,10 +575,10 @@ internal static class NetTests
                 Refused(() => SubState.Unpack(body));
             }
         }
-        foreach (int at in new[] { 32, 33 })
+        foreach (int[] bad in new[] { new[] { 32, 7 }, new[] { 32, 255 }, new[] { 33, 77 } })
         {
             byte[] body = Somewhere().Pack();
-            body[at] = 77;
+            body[bad[0]] = (byte)bad[1];
             Refused(() => SubState.Unpack(body));
         }
         Refused(() => SubState.Unpack(new byte[SubState.Size + 1]));

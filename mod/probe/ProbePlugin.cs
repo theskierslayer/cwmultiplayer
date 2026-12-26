@@ -11,7 +11,7 @@ namespace CWMultiplayer.Probe
     /// <summary>
     /// Early test version: two players can meet in a session and fight in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.9.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.10.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -37,7 +37,7 @@ namespace CWMultiplayer.Probe
                 + ", DotMod folder present: " + Directory.Exists(dotMod));
 
             steam = new SteamFriends(Show, () => Time.realtimeSinceStartup);
-            Match = new Multiplayer(Show, steam);
+            Match = new Multiplayer(Show, steam, new Campaign(Config, Show));
             menu = new MainMenu(Match, () => message);
             alarm = new DepthAlarm(gameObject);
             int failed = Hooks.Install(new Harmony("theskierslayer.cwmultiplayer.probe"), Log.LogInfo, Log.LogError);
