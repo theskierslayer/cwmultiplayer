@@ -36,6 +36,8 @@ namespace CWMultiplayer.Probe
         private float nextSend;
         private float nextDamage;
         private bool reportedSinking;
+        private bool fought; // Both players have been in this battle together.
+        private readonly MatchEnd ending = new MatchEnd();
 
         internal Multiplayer(Action<string> report, SteamFriends steam)
         {
@@ -207,7 +209,8 @@ namespace CWMultiplayer.Probe
             Duels.Loaded();
             warnedMission = 0;
             announcedTo = null;
-            reportedSinking = false;
+            reportedSinking = fought = false;
+            ending.Cancel();
             RemoteSub.Forget();
             SharedWeapons.Forget();
             if (Friend == null)
@@ -263,13 +266,29 @@ namespace CWMultiplayer.Probe
             }
             if (mission != 0 && (PageOpen || BackInMenu()))
             {
-                mission = 0;
-                RemoteSub.Forget();
-                SharedWeapons.Forget();
-                announcedTo = null; // Tells the friend.
+                ending.Cancel(); // The player was quicker.
+                LeaveMission();
+            }
+            if (ending.Update())
+            {
+                LeaveMission();
             }
             Exchange();
             Gather();
+        }
+
+        private void LeaveMission()
+        {
+            mission = 0;
+            fought = false;
+            RemoteSub.Forget();
+            SharedWeapons.Forget();
+            announcedTo = null; // Tells the friend.
+        }
+
+        internal void Draw()
+        {
+            ending.Draw();
         }
 
         private void Gather()
@@ -325,6 +344,10 @@ namespace CWMultiplayer.Probe
                 warnedMission = 0;
                 if (friend == null)
                 {
+                    if (fought)
+                    {
+                        ending.Begin(false, "GAME ENDED", "The connection to your friend is gone.");
+                    }
                     SharedWeapons.Follow(new WeaponState[0], 0f); // Nobody steers their torpedoes any more.
                 }
                 else
@@ -345,6 +368,11 @@ namespace CWMultiplayer.Probe
             {
                 warnedMission = friend.PeerMission;
                 report(friend.Peer.Name + " is in a different mission. Both of you must pick the same one.");
+            }
+            fought |= together;
+            if (fought && friend.PeerMission == 0)
+            {
+                ending.Begin(true, "YOU WIN", friend.Peer.Name + " left the battle.");
             }
             Receive(friend, together);
             if (together)
@@ -392,7 +420,7 @@ namespace CWMultiplayer.Probe
                 case Kind.Damage:
                     if (RemoteSub.Damage(e.Damage, e.Sinking))
                     {
-                        report(friend.Peer.Name + "'s sub is sinking. You win.");
+                        ending.Begin(true, "YOU WIN", friend.Peer.Name + "'s sub is sinking.");
                     }
                     break;
             }
@@ -421,7 +449,7 @@ namespace CWMultiplayer.Probe
             if (sinkingNow)
             {
                 reportedSinking = true;
-                report("Your sub is sinking. " + friend.Peer.Name + " wins.");
+                ending.Begin(false, "YOU SUNK", friend.Peer.Name + " wins.");
             }
         }
 

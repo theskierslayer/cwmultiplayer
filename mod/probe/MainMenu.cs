@@ -56,6 +56,7 @@ namespace CWMultiplayer.Probe
             if (shown && inSession && (!wasShown || !wasInSession))
             {
                 Open();
+                ProbePlugin.Log.LogInfo("menu: lobby opened by itself");
                 shown = false;
             }
             wasShown = shown;
