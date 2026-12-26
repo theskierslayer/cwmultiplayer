@@ -14,7 +14,7 @@ namespace CWMultiplayer.Game
     public class MultiplayerPlugin : BaseUnityPlugin
     {
         internal const string Id = "theskierslayer.cwmultiplayer";
-        internal const string Version = "0.13.0";
+        internal const string Version = "0.13.1";
 
         internal static Multiplayer Match;
 

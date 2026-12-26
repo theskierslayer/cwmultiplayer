@@ -11,8 +11,8 @@ PLAY WITH A FRIEND
 1. One of you presses "Host a session" and invites the other through Steam. No port has to be opened.
    Without Steam, send the join code instead. For that, hosting asks your router to open one port, and closes it
    again when you stop.
-2. In the lobby the host chooses a duel against each other or a campaign on one side, and sets it up. Each player
-   picks a sub. The guest presses "Ready" and the host starts.
+2. In the lobby the host chooses a duel against each other or a campaign on one side, and sets it up.
+   In the campaign you cannot hit each other. Each player picks a sub. The guest presses "Ready" and the host starts.
 3. When a battle is decided, the game shows the result and goes back to the lobby.
 Torpedoes, missiles, decoys and noisemakers work between both players. A missile that drops a torpedo can hit any
 sub. Other missiles only hit a sub at the surface, as in the game itself.
