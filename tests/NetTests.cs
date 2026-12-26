@@ -19,7 +19,14 @@ internal static class NetTests
         byte[] a = new byte[16], b = new byte[32];
         a[0] = code;
         b[0] = data;
-        return new Identity(name, a, b);
+        return new Identity(name, a, b, new[] { Pack("Cold Waters itself", "", 1), Pack("DotMod", "v0.4c", data) });
+    }
+
+    private static Modpack Pack(string name, string detail, byte hash)
+    {
+        byte[] bytes = new byte[Modpack.HashSize];
+        bytes[0] = hash;
+        return new Modpack { Name = name, Detail = detail, Hash = bytes };
     }
 
     private static int Main()
@@ -27,7 +34,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Modpacks, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
@@ -497,6 +504,38 @@ internal static class NetTests
         }
     }
 
+    private static void Modpacks()
+    {
+        Modpack[] mine = { Pack("DotMod", "v0.4b", 1), Pack("Mod in override", "3 ships and subs", 1) };
+        Modpack[] theirs = { Pack("Converted submarines", "46 ships and subs", 1), Pack("DotMod", "v0.4c", 2) };
+        string text = Modpack.Compare(mine, theirs, "Ann");
+        Check(text == " You are missing: Converted submarines (46 ships and subs)."
+            + " Ann is missing: Mod in override (3 ships and subs). Different: DotMod (you: v0.4b, Ann: v0.4c).", text);
+        Check(Modpack.Compare(mine, mine, "Ann") == "", "same packs");
+
+        byte[] packed = Modpack.Pack(theirs);
+        Check(Modpack.Compare(Modpack.Unpack(packed, 0), theirs, "Ann") == "", "packs survive the trip");
+        for (int size = 0; size < packed.Length; size++)
+        {
+            Refused(() => Modpack.Unpack(Wire.Slice(packed, 0, size), 0));
+        }
+        Refused(() => Modpack.Unpack(Wire.Join(packed, new byte[1]), 0));
+        Refused(() => Modpack.Unpack(new byte[] { 7 }, 0));
+        byte[] markup = (byte[])packed.Clone();
+        markup[2] = (byte)'<';
+        Refused(() => Modpack.Unpack(markup, 0));
+
+        string full = new string('x', Modpack.MaxText);
+        Modpack[] most = new Modpack[Modpack.MaxPacks + 1];
+        for (int i = 0; i < most.Length; i++)
+        {
+            most[i] = Pack(full, full, 1);
+        }
+        Identity largest = new Identity(new string('x', Wire.MaxName), new byte[16], new byte[32], most);
+        byte[] message = Wire.PackIdentity(Kind.Reject, largest, new byte[32], new byte[32], new byte[32]);
+        Check(message.Length + 1 <= Wire.MaxMessage, "the longest introduction fits, was " + message.Length);
+    }
+
     private static void Refusals()
     {
         HostedSession host = Host();
@@ -505,8 +544,12 @@ internal static class NetTests
         RefusedWith(host, null, null, "already has two");
         guest.Leave();
         Until(() => host.Guest == null, host.Update);
-        RefusedWith(host, null, Player("Friend", code: 9), "DotMod differs");
-        RefusedWith(host, null, Player("Friend", data: 9), "mod files differ");
+        RefusedWith(host, null, Player("Friend", code: 9), "different game version");
+        RefusedWith(host, null, Player("Friend", data: 9), "Different: DotMod (some files are not the same).");
+        Identity plain = new Identity("Friend", new byte[16], new byte[32], new[] { Pack("Cold Waters itself", "", 1) });
+        RefusedWith(host, null, plain, "You are missing: DotMod (v0.4c).");
+        Check(Log.Exists(l => l.Contains("Friend could not join") && l.Contains("Friend is missing: DotMod (v0.4c).")),
+            "the host is told too");
         Raw old = new Raw(host);
         old.Send(Wire.Message(Kind.Hello, Encoding.ASCII.GetBytes("CWMP"), new byte[] { 99, 0 }));
         Check(old.Closes(host) && Log.Exists(l => l.Contains("different version")), "other version");
@@ -1082,6 +1125,21 @@ internal static class NetTests
         Check(Wire.SameBytes(first, GameFiles.Hash(root)), "language, keys and line endings do not matter");
         File.WriteAllText(root + "/default/vessels/usn/a.txt", "speed=2\n");
         Check(!Wire.SameBytes(first, GameFiles.Hash(root)), "ship data matters");
+
+        Directory.CreateDirectory(root + "/dotmod/ships");
+        Directory.CreateDirectory(root + "/override/vessels");
+        Directory.CreateDirectory(root + "/spare/vessels");
+        File.WriteAllText(root + "/dotmod/config.txt", "ModVersion=Dot Mod v0.4c\r\n");
+        File.WriteAllText(root + "/dotmod/ships/a.txt", "a");
+        File.WriteAllText(root + "/override/vessels/New_Sub.txt", "a");
+        File.WriteAllText(root + "/override/vessels/own.txt", "a");
+        File.WriteAllText(root + "/override/CWMultiplayer-files.txt", "vessels/New_Sub.txt\r\n");
+        File.WriteAllText(root + "/spare/vessels/b.txt", "a");
+        Modpack[] packs;
+        GameFiles.Hash(root, out packs);
+        string found = string.Join(", ", Array.ConvertAll(packs, pack => pack.ToString()));
+        Check(found == "Converted submarines (1 ship or sub), Cold Waters itself, DotMod (v0.4c), "
+            + "Other mod folders (1 ship or sub), Mod in override (1 ship or sub)", found);
         Directory.Delete(root, true);
     }
 

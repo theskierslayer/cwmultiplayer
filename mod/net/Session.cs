@@ -316,6 +316,17 @@ namespace CWMultiplayer.Net
             {
                 End(Explain((Refusal)content[0]));
             }
+            else if (!isHost && kind == Kind.Reject && content.Length > 1 && otherNonce != null)
+            {
+                bool proven;
+                Identity host = Wire.UnpackIdentity(Kind.Reject, Wire.Slice(content, 1, content.Length - 1), key,
+                    otherNonce, myNonce, out proven);
+                if (!proven)
+                {
+                    throw new ProtocolException("the host does not know the session's secret");
+                }
+                End("Could not join. " + ExplainDifference((Refusal)content[0], host));
+            }
             else
             {
                 throw new ProtocolException("unexpected message");
@@ -333,6 +344,14 @@ namespace CWMultiplayer.Net
                 : Refusal.None;
             if (refusal != Refusal.None)
             {
+                if (refusal == Refusal.OtherGameCode || refusal == Refusal.OtherGameData)
+                {
+                    // They know the secret, so they may see what this game has installed.
+                    byte[] mine = Wire.PackIdentity(Kind.Reject, me, key, myNonce, otherNonce);
+                    link.Send(Wire.Message(Kind.Reject, new[] { (byte)refusal }, Wire.Slice(mine, 1, mine.Length - 1)));
+                    End(guest.Name + " could not join. " + ExplainDifference(refusal, guest));
+                    return;
+                }
                 Refuse(refusal);
                 return;
             }
@@ -463,10 +482,21 @@ namespace CWMultiplayer.Net
             {
                 case Refusal.WrongCode: return "wrong join code.";
                 case Refusal.Full: return "the session is full.";
-                case Refusal.OtherVersion: return "they have a different version of this mod.";
-                case Refusal.OtherGameCode: return "their game version or DotMod differs from yours.";
-                default: return "their mod files differ from yours.";
+                default: return "they have a different version of this mod.";
             }
+        }
+
+        private string ExplainDifference(Refusal refusal, Identity other)
+        {
+            string packs = Modpack.Compare(me.Packs, other.Packs, other.Name);
+            if (packs.Length > 0)
+            {
+                return "You and " + other.Name + " need the same modpacks." + packs;
+            }
+            return refusal == Refusal.OtherGameCode
+                ? "You have the same mod files as " + other.Name + ", but a different game version, or DotMod is only half "
+                    + "installed on one side. Run the installer on both."
+                : "Your mod files differ from " + other.Name + "'s.";
         }
 
         private static string Explain(Refusal refusal)
@@ -476,8 +506,6 @@ namespace CWMultiplayer.Net
                 case Refusal.WrongCode: return "The join code is wrong or from an older session.";
                 case Refusal.Full: return "The session already has two players.";
                 case Refusal.OtherVersion: return "The host has a different version of this mod.";
-                case Refusal.OtherGameCode: return "Your game version or DotMod differs from the host's.";
-                case Refusal.OtherGameData: return "Your mod files differ from the host's.";
                 default: return "The host refused the connection.";
             }
         }

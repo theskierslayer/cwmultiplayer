@@ -37,6 +37,10 @@ that mod stays out, because it clashes with DotMod: campaigns, missions, screens
 things DotMod has too. Your friend needs the same two mods and has to run this installer as well. The whole mod is
 kept in the folder CWMultiplayer-Backup, and comes back when you remove DotMod with this installer.
 
+WHICH MODPACKS ARE MISSING
+The Multiplayer page lists your modpacks. If a friend cannot join because theirs are not the same, both of you see
+which ones are missing, and which ones have a different version.
+
 PROBLEMS
 The dev version writes what happens to BepInEx\LogOutput.log in the Cold Waters folder. Send that file when
 something goes wrong. It holds player names and what happened in the game. The public version writes no log.

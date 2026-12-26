@@ -23,7 +23,7 @@ internal static class InstallerTests
         foreach (Action test in new Action[]
         {
             InstallsAndRemoves, ReplacesOldVersion, KeepsForeignLoader, KeepsOtherMods, RefusesUnknownLoader, Settings,
-            DotModAndBack, SubsFromPlainMod, SubPackAndBack, SubPackPaths, BadDownloads, RefusesChangedGame, Paths, Links, SteamLibraries,
+            DotModAndBack, SubsFromPlainMod, SubPackAndBack, SubPackPaths, SubPackLeavesFolder, SubPackSizes, BadDownloads, RefusesChangedGame, Paths, Links, SteamLibraries,
         })
         {
             root = Path.Combine(Path.GetTempPath(), "cwmp-" + Guid.NewGuid().ToString("N"));
@@ -236,6 +236,58 @@ internal static class InstallerTests
         File.AppendAllText(game.At(Assets + "override/CWMultiplayer-files.txt"), "../../../secret.png\n");
         Refused(pack.Remove, "wrong folder");
         Check(Has("secret.png"), "deletes nothing outside the override folder");
+    }
+
+    private static void SubPackLeavesFolder()
+    {
+        PutSubPack();
+        Put(Assets + "outside.txt", Text(Assets + "dotmod/maps/all.txt"));
+        Put(Assets + "dotmod/editor.txt", "VesselsAndTraffic=../outside\nPlayerVessels=a");
+        SubPack pack = new SubPack(game, Said.Add);
+        Refused(pack.Install, "wrong folder");
+        Check(Text(Assets + "outside.txt") == "OtherVessels=usn_84_ss_old," && Has(Assets + "override/config.txt"), "nothing is changed");
+
+        Put(Assets + "dotmod/editor.txt", "VesselsAndTraffic=maps/all\nPlayerVessels=a");
+        pack.Install();
+        Directory.CreateDirectory(game.At(Assets + "empty"));
+        string list = Assets + "override/CWMultiplayer-files.txt";
+        File.AppendAllText(game.At(list), "../empty/../override/x.txt\n");
+        Refused(pack.Remove, "wrong folder");
+        Check(Directory.Exists(game.At(Assets + "empty")), "an empty folder elsewhere stays");
+        Check(Has(Assets + "override/vessels/new_ss_sub.txt"), "the whole list is checked before the first file is deleted");
+    }
+
+    private static void SubPackSizes()
+    {
+        PutSubPack();
+        SubPack pack = new SubPack(game, Said.Add);
+        string weapons = Text(Assets + "override/weapons.txt");
+
+        Put(Assets + "override/weapons.txt", weapons.Replace("RangeInYards=900\n",
+            "RangeInYards=900\nMissileFiringRange=1," + new string('8', 100000) + "\n"));
+        Refused(pack.Install, "too long");
+        StringBuilder many = new StringBuilder();
+        for (int i = 0; i < 100000; i++)
+        {
+            many.Append("RangeInYards=900\n");
+        }
+        Put(Assets + "override/weapons.txt", weapons.Replace("RangeInYards=900\n", many.ToString()));
+        Refused(pack.Install, "too long");
+        Put(Assets + "override/weapons.txt", weapons + new string(' ', 9000000));
+        Refused(pack.Install, "too large");
+
+        // One picture named very often is read once.
+        many.Length = 0;
+        for (int i = 0; i < 20000; i++)
+        {
+            many.Append("pics/torp.png,");
+        }
+        Put(Assets + "override/weapons.txt", weapons);
+        Put(Assets + "override/pics/torp.png", new string('p', 4000000));
+        Put(Assets + "override/vessels/new_ss_sub.txt", Sub("torp") + "MaterialTextures=" + many + "\n");
+        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
+        pack.Install();
+        Check(watch.Elapsed.TotalSeconds < 10, "took " + watch.Elapsed.TotalSeconds + " seconds");
     }
 
     private static void BadDownloads()

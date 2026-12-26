@@ -14,7 +14,7 @@ namespace CWMultiplayer.Game
     public class MultiplayerPlugin : BaseUnityPlugin
     {
         internal const string Id = "theskierslayer.cwmultiplayer";
-        internal const string Version = "0.15.0";
+        internal const string Version = "0.16.0";
 
         internal static Multiplayer Match;
 
@@ -67,7 +67,8 @@ namespace CWMultiplayer.Game
             Match.Draw();
             if (Time.realtimeSinceStartup < messageUntil)
             {
-                GUI.Box(new Rect(10f, 10f, 720f, 26f), message);
+                GUIStyle style = new GUIStyle(GUI.skin.box) { wordWrap = true };
+                GUI.Box(new Rect(10f, 10f, 720f, style.CalcHeight(new GUIContent(message), 720f)), message, style);
             }
         }
 
@@ -75,7 +76,7 @@ namespace CWMultiplayer.Game
         {
             Log.Info(text);
             message = text;
-            messageUntil = Time.realtimeSinceStartup + MessageSeconds;
+            messageUntil = Time.realtimeSinceStartup + Math.Max(MessageSeconds, text.Length / 12f); // Time to read it.
         }
 
         private void Update()

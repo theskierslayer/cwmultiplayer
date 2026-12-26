@@ -29,9 +29,11 @@ namespace CWMultiplayer.Net
         public readonly string Name;
         public readonly byte[] GameCode; // 16 bytes, identifies Assembly-CSharp.dll
         public readonly byte[] GameData; // 32 bytes, hash of the files that affect a fight
+        public readonly Modpack[] Packs; // Only to explain a difference.
 
-        public Identity(string name, byte[] gameCode, byte[] gameData)
+        public Identity(string name, byte[] gameCode, byte[] gameData, Modpack[] packs)
         {
+            Packs = packs;
             Name = Wire.CleanName(name);
             GameCode = gameCode;
             GameData = gameData;
@@ -98,7 +100,7 @@ namespace CWMultiplayer.Net
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 9;
+        public const ushort Version = 10;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;
@@ -143,6 +145,10 @@ namespace CWMultiplayer.Net
 
         public static byte[] Slice(byte[] from, int start, int count)
         {
+            if (start > from.Length - count)
+            {
+                throw new ProtocolException("message too short");
+            }
             byte[] part = new byte[count];
             Buffer.BlockCopy(from, start, part, 0, count);
             return part;
@@ -203,31 +209,44 @@ namespace CWMultiplayer.Net
         /// <summary>Identity followed by a proof that its sender knows the session's secret.</summary>
         public static byte[] PackIdentity(Kind kind, Identity me, byte[] key, byte[] hostNonce, byte[] guestNonce)
         {
-            byte[] signed = Join(me.GameCode, me.GameData, Encoding.ASCII.GetBytes(me.Name));
+            byte[] name = Encoding.ASCII.GetBytes(me.Name);
+            byte[] signed = Join(me.GameCode, me.GameData, new[] { (byte)name.Length }, name, Modpack.Pack(me.Packs));
             return Message(kind, signed, Mac(key, kind.ToString(), hostNonce, guestNonce, signed));
         }
 
         public static Identity UnpackIdentity(Kind kind, byte[] body, byte[] key, byte[] hostNonce,
             byte[] guestNonce, out bool proven)
         {
-            int nameSize = body.Length - 16 - 32 - ProofSize;
-            if (nameSize < 1 || nameSize > MaxName)
+            if (body.Length < 16 + 32 + ProofSize)
             {
                 throw new ProtocolException("introduction has the wrong size");
             }
             byte[] signed = Slice(body, 0, body.Length - ProofSize);
             proven = SameBytes(Mac(key, kind.ToString(), hostNonce, guestNonce, signed),
                 Slice(body, signed.Length, ProofSize));
-            StringBuilder name = new StringBuilder(nameSize);
-            for (int i = 48; i < signed.Length; i++)
+            int at = 48;
+            string name = Text(signed, ref at, 1, MaxName);
+            return new Identity(name, Slice(signed, 0, 16), Slice(signed, 16, 32), Modpack.Unpack(signed, at));
+        }
+
+        /// <summary>Reads a text that starts with its length, and moves on to what follows it.</summary>
+        public static string Text(byte[] body, ref int at, int shortest, int longest)
+        {
+            int size = Slice(body, at++, 1)[0];
+            if (size < shortest || size > longest)
             {
-                if (!NameCharacter((char)signed[i]))
-                {
-                    throw new ProtocolException("player name has characters that are not allowed");
-                }
-                name.Append((char)signed[i]);
+                throw new ProtocolException("a text has the wrong length");
             }
-            return new Identity(name.ToString(), Slice(signed, 0, 16), Slice(signed, 16, 32));
+            string text = Encoding.ASCII.GetString(Slice(body, at, size));
+            at += size;
+            foreach (char c in text)
+            {
+                if (!NameCharacter(c))
+                {
+                    throw new ProtocolException("a text has characters that are not allowed");
+                }
+            }
+            return text;
         }
 
         /// <summary>Reads a number that must lie between the limits.</summary>
@@ -251,19 +270,24 @@ namespace CWMultiplayer.Net
             return body[at] == 1;
         }
 
-        /// <summary>Leaves only characters that cannot act as markup, a path or a line break.</summary>
         public static string CleanName(string name)
         {
+            string clean = CleanText(name, MaxName);
+            return clean.Length == 0 ? "Player" : clean;
+        }
+
+        /// <summary>Leaves only characters that cannot act as markup, a path or a line break.</summary>
+        public static string CleanText(string text, int longest)
+        {
             StringBuilder clean = new StringBuilder();
-            foreach (char c in name ?? string.Empty)
+            foreach (char c in text ?? string.Empty)
             {
-                if (NameCharacter(c) && clean.Length < MaxName)
+                if (NameCharacter(c) && clean.Length < longest)
                 {
                     clean.Append(c);
                 }
             }
-            string result = clean.ToString().Trim();
-            return result.Length == 0 ? "Player" : result;
+            return clean.ToString().Trim();
         }
 
         private static bool NameCharacter(char c)
