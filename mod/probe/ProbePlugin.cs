@@ -11,7 +11,7 @@ namespace CWMultiplayer.Probe
     /// <summary>
     /// Early test version: two players can meet in a session and fight in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.8.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.9.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -83,6 +83,7 @@ namespace CWMultiplayer.Probe
             Match.Update();
             menu.Update();
             alarm.Update();
+            Depths.Update();
             if (Time.realtimeSinceStartup >= nextLog)
             {
                 nextLog = Time.realtimeSinceStartup + LogSeconds;
@@ -159,6 +160,13 @@ namespace CWMultiplayer.Probe
 
         private static void MissionLoaded()
         {
+            foreach (Vessel[] side in new[] { GameDataManager.playervesselsonlevel, GameDataManager.enemyvesselsonlevel })
+            {
+                foreach (Vessel vessel in side)
+                {
+                    Depths.Apply(vessel);
+                }
+            }
             ProbePlugin.Match.MissionLoaded();
             Vessel player = RemoteSub.Player;
             ProbePlugin.Log.LogInfo("mission loaded, you " + (player == null ? "none" : RemoteSub.Describe(player)));
