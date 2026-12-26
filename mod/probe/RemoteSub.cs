@@ -118,7 +118,7 @@ namespace CWMultiplayer.Probe
             state.Heading = angles.y;
             state.Roll = angles.z;
             state.Speed = Mathf.Clamp(sub.vesselmovement.shipSpeed.z, -3f, 7f);
-            state.Telegraph = (sbyte)Mathf.Clamp(sub.vesselmovement.telegraphValue, -1, 10);
+            state.Telegraph = (sbyte)Mathf.Clamp(sub.vesselmovement.telegraphValue, 0, SubState.MaxTelegraph);
             state.Cavitating = sub.vesselmovement.isCavitating;
             state.Pinging = sub.acoustics.usingActiveSonar;
             return state;
@@ -162,7 +162,8 @@ namespace CWMultiplayer.Probe
             place.rotation = Quaternion.Slerp(place.rotation, facing, share);
             // The sonar model reads these, so the sub also sounds right.
             Vessel.vesselmovement.shipSpeed.z = latest.Speed;
-            Vessel.vesselmovement.telegraphValue = latest.Telegraph;
+            Vessel.vesselmovement.telegraphValue = Mathf.Min(latest.Telegraph,
+                Vessel.databaseshipdata.telegraphSpeeds.Length - 1);
             Vessel.vesselmovement.isCavitating = latest.Cavitating;
             Vessel.acoustics.usingActiveSonar = latest.Pinging;
             if (latest.Pinging && now >= nextPing)
