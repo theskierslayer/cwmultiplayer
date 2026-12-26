@@ -11,7 +11,7 @@ against enemies of a chosen difficulty. The campaign can also be played alone. M
 - `tools/HookCheck.cs`: checks the mod's hooks against a given copy of the game code
 
 Build the mod with Mono: `mod/build.sh <game Managed folder> <BepInEx 5 x86 core folder>`.
-Build the installer, with the mod in it: `installer/build.sh <game Managed folder> <BepInEx zip> <steam_api.dll>`.
+Build the installer, with the mod in it: `installer/build.sh <game Managed folder> <BepInEx zip> <steam_api.dll> <.NET Framework zip>`.
 You need your own copy of the game. No game files are stored here.
 
 Two branches: `dev` writes a detailed log, `public` writes none. They differ in one line of `mod/game/Log.cs`.
