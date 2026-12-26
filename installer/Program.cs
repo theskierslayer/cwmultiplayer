@@ -143,6 +143,7 @@ namespace CWMultiplayer.Setup
                     if (alsoDotMod)
                     {
                         NewDotMod(game).Remove();
+                        new SubPack(game, Say).Remove(); // Without DotMod, the player's other mod works as it is.
                     }
                 });
             }
@@ -155,6 +156,10 @@ namespace CWMultiplayer.Setup
                 if (withDotMod)
                 {
                     NewDotMod(game).Install();
+                }
+                if (NewDotMod(game).Installed)
+                {
+                    new SubPack(game, Say).Install();
                 }
                 NewMod(game, mod => mod.Install());
                 Say("DONE. Start Cold Waters from Steam and choose Multiplayer in the main menu.");
