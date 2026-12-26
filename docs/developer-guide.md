@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.15.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.16.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -86,7 +86,7 @@ tests/run.sh
 This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or `FAILED` for each test, and `ALL OK` after the network tests and again after the installer tests. The network tests use
 real connections on this PC and a clock they set themselves. The network tests cover:
 
-- join codes, joining, every reason for refusal, and the lobby's rules
+- join codes, joining, every reason for refusal, the comparison of modpacks, and the lobby's rules
 - the guest's suggestions and the markers on the map
 - the simulated friend, as an opponent and as a comrade
 - the campaign's settings and battles, and the reports about enemies
@@ -168,13 +168,17 @@ MultiplayerPlugin ── starts everything, calls it each frame
 | `Campaign.cs` | `CampaignSettings`, which also works out each battle |
 | `JoinCode.cs` | Address, port and secret as one text |
 | `PortOpener.cs` | Asks the router for a port by UPnP, on its own thread |
-| `GameFiles.cs` | One hash over the data files that change a fight |
+| `GameFiles.cs` | One hash over the data files that change a fight, and one for each modpack |
+| `Modpacks.cs` | `Modpack`: the name, version and hash of one part of the data, and the text that tells players what differs |
 | `SimulatedFriend.cs` | A guest that sails, shoots and sinks, and helps in a campaign |
 
 The messages are described in [Network messages](protocol.md).
 
 `GameFiles` counts the `.txt` files in `StreamingAssets` whose own name, or whose folder's name, starts with one of the words in its `Relevant` list,
 such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key bindings may differ. Line endings are ignored.
+
+It also sorts the same files into modpacks by their folder: `default`, `dotmod`, `override`, `priority`, or any other. Files that the installer converted count as a pack of
+their own. The packs only explain a difference. Whether two players match is decided by the one hash over everything.
 
 ### `mod/game`
 
@@ -345,6 +349,7 @@ BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without t
 - **Only new submarines** are taken: a vessel that the plain game has too is skipped. One that needs a missing weapon, sensor or noisemaker is left out with a reason.
 - **What changes:** weapons and sensors get a file each and DotMod's names for the fields, every tube gets its own size, and the submarines are added to
   `editor.txt` and to the vessel list of the first editor map.
+- **The other mod's files are untrusted.** Names and paths are checked before anything is written or deleted, and there are limits on file size, line length and total size.
 - **The result must be the same on both PCs**, because the games compare their data files. So it depends only on the two mods, never on the PC.
 
 ### Build it

@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 9, used since mod version 0.14.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 10, used since mod version 0.16.0. The code is in `mod/net`: `Wire.cs`, `Modpacks.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
@@ -45,20 +45,38 @@ Instead of step 2 or 4, the host can send `Reject` (5) with one byte for the rea
 | 4 | Other game code |
 | 5 | Other game data |
 
+For reasons 4 and 5, the guest has already proven that it knows the secret. The host's identity and proof then follow the reason, so that both players
+can be told which modpacks differ.
+
 An identity is:
 
 | Bytes | Content |
 |---|---|
 | 16 | Module ID of the loaded `Assembly-CSharp.dll`. It differs between game versions and DotMod. |
 | 32 | SHA-256 over the game's data files (`GameFiles.cs`) |
+| 1 | Length of the player name, 1 to 24 |
 | 1 to 24 | Player name: English letters, digits, space, `_`, `-` and `.` |
+| 1 | Number of modpacks, at most 6 |
+| 11 to 58 each | The modpacks |
 | 32 | Proof |
+
+A modpack is:
+
+| Bytes | Content |
+|---|---|
+| 1 | Length of the name, 1 to 24 |
+| 1 to 24 | Name, with the same characters as a player name |
+| 1 | Length of the detail, 0 to 24 |
+| 0 to 24 | Detail: its version, or how many ships and subs it has |
+| 8 | Start of the SHA-256 over its files |
+
+The modpacks only explain a difference. The host decides by the game code and game data.
 
 The key and proofs are HMAC-SHA256, where `|` joins bytes:
 
 ```
 key   = HMAC(secret, "CWMP session")
-proof = HMAC(key, "Join" or "Welcome" | host nonce | guest nonce | identity without the proof)
+proof = HMAC(key, "Join", "Welcome" or "Reject" | host nonce | guest nonce | identity without the proof)
 ```
 
 The secret itself is never sent over this connection. The host checks, in this order: the proof, whether the seat is free, the game
@@ -80,7 +98,7 @@ message  = hidden | tag
 Each direction counts its messages from 0. The counter is not sent, so a forged, repeated, missing or reordered message fails the check
 and ends the session. The tag is checked before anything is decrypted.
 
-The messages of [joining](#joining) are signed but not encrypted, so names and the fingerprints of the game files can be read on the way.
+The messages of [joining](#joining) are signed but not encrypted, so names, lists of modpacks and the fingerprints of the game files can be read on the way.
 
 ## Message types
 

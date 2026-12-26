@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.15.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.16.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -92,6 +92,21 @@ if you host for longer than that, stop and host again before someone new joins w
 
 The two games then check that you have the same game version, DotMod and game data, and mod versions that understand each other. If
 something differs, the message says what. Some mod versions can connect but behave differently, so still use the same version on both PCs.
+
+### Compare your modpacks
+
+The bottom of the Multiplayer page lists your modpacks, with their version or their number of ships and subs. If yours and your friend's are not the same,
+the friend cannot join, and both of you see which packs one of you is missing and which ones differ.
+
+| Name | What it is |
+|---|---|
+| Cold Waters itself | The game's own files |
+| DotMod | DotMod |
+| Converted submarines | What the installer made from [another mod](#submarines-from-another-mod) |
+| Mod in override, Mod in priority | Files that another mod put in that folder |
+| Other mod folders | Everything else in the game's data folder |
+
+"Some files are not the same" means that both of you have the pack in the same version, but its files differ.
 
 ## Set up the duel in the lobby
 
@@ -339,8 +354,8 @@ version, install the dev version with the same number over it, and make the prob
 | Could not reach the host. ... | The host must still be hosting, and their page must say the router opened the port. Otherwise use a Steam invite. |
 | The host did not answer. | Something answered but did not finish connecting. Try again, or use a Steam invite. |
 | The host has a different version of this mod. | Install the same version on both PCs. |
-| Your game version or DotMod differs from the host's. | Both need game version 1.15g, and the same DotMod or none. |
-| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Verify the game files in Steam and remove other mods on both PCs, then run the installer again with the same DotMod choice. If one of you uses [submarines from another mod](#submarines-from-another-mod), both must. |
+| You and ... need the same modpacks. ... | The message names the packs that are missing or different, see [Compare your modpacks](#compare-your-modpacks). Only files that change a fight count, such as ships, weapons, sensors and missions. Verify the game files in Steam and remove other mods on both PCs, then run the installer again with the same DotMod choice. If one of you uses [submarines from another mod](#submarines-from-another-mod), both must. |
+| You have the same mod files as ..., but a different game version, or DotMod is only half installed ... | Both need game version 1.15g. Run the installer on both PCs. |
 | The session already has two players. | Only two can play. |
 | Lost the connection to ... | Nothing arrived for 90 seconds. Host again and rejoin. |
 
@@ -357,7 +372,7 @@ version, install the dev version with the same number over it, and make the prob
 | "The session was closed because of an error." | Host again, and send the log. |
 | "The battle could not be started." | Send the log, which says why. |
 
-When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name.
+When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name and the list of your modpacks.
 The mod does not write the join code or Steam IDs to it.
 
 ## Known limits
@@ -374,8 +389,8 @@ The mod does not write the join code or Steam IDs to it.
 
 - **Only give the join code to the person you play with.** It holds your network address and the session's secret. Anyone who has it can
   try to take the second place while you are hosting.
-- What the games send each other during play is encrypted and cannot be changed on the way. Your player name and a fingerprint of your game files are sent
-  readably while joining.
+- What the games send each other during play is encrypted and cannot be changed on the way. Your player name, a fingerprint of your game files
+  and the list of your modpacks are sent readably while joining.
 - Each game has to know where the other sub is. A friend with an altered game could cheat, so play with people you trust.
 - With a Steam invite, only the people you invite can join.
 - The [security audit](security-audit.md) lists what was checked and what the limits are.
