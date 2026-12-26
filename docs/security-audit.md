@@ -57,6 +57,16 @@ the log switch. The build accepts BepInEx and `steam_api.dll` only with the righ
 The installer has not run on Windows yet. It is not signed, so Windows may warn about an unknown publisher. Only get it from the
 project's own page. DotMod's data files, which cannot run code, are counted but not compared one by one.
 
+## Missiles, version 0.13.0
+
+The missile sharing was reviewed at commit 71e9856. Height, speed, number and kind of a friend's weapons are checked before
+use. New ones appear at most 5 times a second, a missile that vanished from the friend's list flies on for at most a second,
+and each hit report counts once. No way to run code or to fill the memory was found.
+
+| Risk | Problem | Fix | Test |
+|---|---|---|---|
+| Low | An error while moving a friend's weapon would have come back in every physics step, slowing the game and filling the log. | That weapon is ended after the first error. | None: needs the game |
+
 ## Known limits
 
 - **Cheating.** Each game must know where the other sub is, and believes the other game about its position, weapons and
