@@ -1,7 +1,7 @@
 using CWMultiplayer.Net;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>The sub that stands in for the other player: an enemy in a duel, a comrade in a campaign.</summary>
     internal static class RemoteSub

@@ -1,0 +1,36 @@
+CW MULTIPLAYER @VERSION@
+
+Multiplayer and a custom campaign for Cold Waters 1.15g on Steam, with or without DotMod 0.4c.
+Both players need the same version of this mod, and both need DotMod or neither.
+
+START
+Start Cold Waters from Steam and press Multiplayer in the main menu. Windows may ask to let the game use the
+network. Allow it.
+
+PLAY WITH A FRIEND
+1. One of you presses "Host a session" and invites the other through Steam. No port has to be opened.
+   Without Steam, send the join code instead. For that, hosting asks your router to open one port, and closes it
+   again when you stop.
+2. In the lobby the host chooses a duel against each other or a campaign on one side, and sets it up. Each player
+   picks a sub. The guest presses "Ready" and the host starts.
+3. When a battle is decided, the game shows the result and goes back to the lobby.
+Missiles are not shared yet, so do not use them.
+
+PLAY ALONE
+"Custom campaign" on the Multiplayer page: choose who to fight, how many battles and enemies, and Easy, Normal,
+Hard or Elite. Your progress is kept. To try out multiplayer alone, host a session and press "Test alone with a
+simulated friend".
+
+DEPTHS
+A warning shows below test depth, and an alarm sounds when the hull is close to being crushed. The depths follow
+published figures. Real limits are secret, so these are estimates.
+
+PROBLEMS
+The dev version writes what happens to BepInEx\LogOutput.log in the Cold Waters folder. Send that file when
+something goes wrong. It holds player names and what happened in the game. The public version writes no log.
+
+REMOVE
+Run the installer again and press "Remove".
+
+Includes BepInEx 5.4.23.2 (LGPL-2.1), https://github.com/BepInEx/BepInEx
+and Valve's steam_api.dll (Steamworks SDK 1.57).

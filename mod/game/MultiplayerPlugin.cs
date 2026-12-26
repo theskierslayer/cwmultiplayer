@@ -2,19 +2,20 @@ using System;
 using System.IO;
 using System.Reflection;
 using BepInEx;
-using BepInEx.Logging;
 using HarmonyLib;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
-    /// Early test version: two players can meet in a session and fight in the same mission.
+    /// Two players meet in a session, and fight each other or the computer in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.11.0")]
-    public class ProbePlugin : BaseUnityPlugin
+    [BepInPlugin(Id, "CW Multiplayer", Version)]
+    public class MultiplayerPlugin : BaseUnityPlugin
     {
-        internal static ManualLogSource Log;
+        internal const string Id = "theskierslayer.cwmultiplayer";
+        internal const string Version = "0.12.0";
+
         internal static Multiplayer Match;
 
         private const float MessageSeconds = 8f;
@@ -29,9 +30,9 @@ namespace CWMultiplayer.Probe
 
         private void Awake()
         {
-            Log = Logger;
+            Log.Target = Logger;
             string dotMod = Path.Combine(Application.streamingAssetsPath, "dotmod");
-            Log.LogInfo("Game " + GameDataManager.gameVersion
+            Log.Info("Game " + GameDataManager.gameVersion
                 + ", Unity " + Application.unityVersion
                 + ", code id " + typeof(Vessel).Module.ModuleVersionId
                 + ", DotMod folder present: " + Directory.Exists(dotMod));
@@ -40,8 +41,8 @@ namespace CWMultiplayer.Probe
             Match = new Multiplayer(Show, steam, new Campaign(Config));
             menu = new MainMenu(Match, () => message);
             alarm = new DepthAlarm(gameObject);
-            int failed = Hooks.Install(new Harmony("theskierslayer.cwmultiplayer.probe"), Log.LogInfo, Log.LogError);
-            Log.LogInfo(failed == 0 ? "MOD READY" : "MOD LOADED WITH " + failed + " FAILED HOOKS");
+            int failed = Hooks.Install(new Harmony(Id), Log.Info, Log.Error);
+            Log.Info(failed == 0 ? "MOD READY" : "MOD LOADED WITH " + failed + " FAILED HOOKS");
             try
             {
                 steam.Start(Path.GetDirectoryName(Info.Location));
@@ -49,7 +50,7 @@ namespace CWMultiplayer.Probe
             catch (Exception e)
             {
                 // Steam is optional: join codes work without it.
-                Log.LogError("Steam: failed to start: " + e);
+                Log.Error("Steam: failed to start: " + e);
             }
         }
 
@@ -72,7 +73,7 @@ namespace CWMultiplayer.Probe
 
         private void Show(string text)
         {
-            Log.LogInfo(text);
+            Log.Info(text);
             message = text;
             messageUntil = Time.realtimeSinceStartup + MessageSeconds;
         }
@@ -84,13 +85,13 @@ namespace CWMultiplayer.Probe
             menu.Update();
             alarm.Update();
             Depths.Update();
-            if (Time.realtimeSinceStartup >= nextLog)
+            if (Log.On && Time.realtimeSinceStartup >= nextLog)
             {
                 nextLog = Time.realtimeSinceStartup + LogSeconds;
                 if (Match.Friend != null && RemoteSub.Body != null && RemoteSub.Player != null)
                 {
                     string sunkBy = UIFunctions.globaluifunctions.playerfunctions.playerSunkBy;
-                    Log.LogInfo("you " + RemoteSub.Describe(RemoteSub.Player)
+                    Log.Info("you " + RemoteSub.Describe(RemoteSub.Player)
                         + (string.IsNullOrEmpty(sunkBy) ? string.Empty : " sunk by " + sunkBy)
                         + " | friend " + RemoteSub.Describe(RemoteSub.Body));
                 }
@@ -169,14 +170,14 @@ namespace CWMultiplayer.Probe
                     Depths.Apply(vessel);
                 }
             }
-            ProbePlugin.Match.MissionLoaded();
+            MultiplayerPlugin.Match.MissionLoaded();
             Vessel player = RemoteSub.Player;
-            ProbePlugin.Log.LogInfo("mission loaded, you " + (player == null ? "none" : RemoteSub.Describe(player)));
+            Log.Info("mission loaded, you " + (player == null ? "none" : RemoteSub.Describe(player)));
             foreach (Vessel enemy in GameDataManager.enemyvesselsonlevel)
             {
                 if (enemy != null)
                 {
-                    ProbePlugin.Log.LogInfo("  other vessel " + RemoteSub.Describe(enemy));
+                    Log.Info("  other vessel " + RemoteSub.Describe(enemy));
                 }
             }
         }
@@ -224,7 +225,7 @@ namespace CWMultiplayer.Probe
         private static bool DecideHit(Compartment __instance, Collider otherObject)
         {
             Torpedo weapon = otherObject.GetComponent<Torpedo>();
-            if (weapon == null || ProbePlugin.Match.Friend == null)
+            if (weapon == null || MultiplayerPlugin.Match.Friend == null)
             {
                 return true;
             }
@@ -252,7 +253,7 @@ namespace CWMultiplayer.Probe
 
         private static void CountermeasureMade(Noisemaker objectToAdd)
         {
-            ProbePlugin.Match.CountermeasureMade(objectToAdd);
+            MultiplayerPlugin.Match.CountermeasureMade(objectToAdd);
         }
 
         private static void BeforeOcean()
@@ -268,16 +269,16 @@ namespace CWMultiplayer.Probe
         /// <summary>Copies the game's own message log, which has the torpedo warnings, into ours.</summary>
         private static void GameMessage(string message)
         {
-            if (message != lastMessage)
+            if (Log.On && message != lastMessage)
             {
                 lastMessage = message;
-                ProbePlugin.Log.LogInfo("game message: " + message);
+                Log.Info("game message: " + message);
             }
         }
 
         private static void VesselSunk(Vessel vesselToSink)
         {
-            ProbePlugin.Log.LogInfo("vessel sunk: " + RemoteSub.Describe(vesselToSink));
+            Log.Info("vessel sunk: " + RemoteSub.Describe(vesselToSink));
         }
     }
 }

@@ -4,7 +4,7 @@ using CWMultiplayer.Net;
 using UnityEngine;
 using UnityEngine.UI;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>Adds a Multiplayer entry to the game's main menu and draws the page it opens.</summary>
     internal sealed class MainMenu
@@ -68,7 +68,7 @@ namespace CWMultiplayer.Probe
             if (shown && (fromBattle || inSession && (!wasShown || !wasInSession)))
             {
                 Open();
-                ProbePlugin.Log.LogInfo("menu: lobby opened by itself");
+                Log.Info("menu: lobby opened by itself");
                 shown = false;
             }
             wasShown = shown;
@@ -85,7 +85,7 @@ namespace CWMultiplayer.Probe
             float scale = Screen.height / DesignHeight;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
-            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 80f, 560f, 570f), "Multiplayer (test version)", GUI.skin.window);
+            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 80f, 560f, 570f), "Multiplayer " + MultiplayerPlugin.Version + (Log.On ? " (dev)" : ""), GUI.skin.window);
             GUILayout.Space(10f);
             bool alone = !match.Hosting && !match.Joining;
             campaignPage &= alone;
@@ -531,7 +531,7 @@ namespace CWMultiplayer.Probe
             Transform template = menu.Find(TemplateName);
             if (template == null || template.GetComponent<Button>() == null)
             {
-                ProbePlugin.Log.LogError("menu: no \"" + TemplateName + "\" button to copy, entry not added");
+                Log.Error("menu: no \"" + TemplateName + "\" button to copy, entry not added");
                 return;
             }
             RectTransform above = (RectTransform)template;
@@ -565,7 +565,7 @@ namespace CWMultiplayer.Probe
                 bool capitals = label.text == label.text.ToUpper();
                 label.text = capitals ? "MULTIPLAYER" : "Multiplayer";
             }
-            ProbePlugin.Log.LogInfo("menu: Multiplayer entry added");
+            Log.Info("menu: Multiplayer entry added");
         }
 
         private static bool IsMenuButton(RectTransform rect, RectTransform template)

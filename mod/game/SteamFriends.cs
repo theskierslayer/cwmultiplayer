@@ -5,7 +5,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using CWMultiplayer.Net;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// Invites through a Steam lobby, and a link that Steam carries between the two players, through its

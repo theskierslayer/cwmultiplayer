@@ -1,6 +1,6 @@
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// Warns the player who dives too deep. The game crushes a sub at a depth it picks for each mission, less
@@ -55,7 +55,7 @@ namespace CWMultiplayer.Probe
             {
                 if (now > level)
                 {
-                    ProbePlugin.Log.LogInfo("depth warning: " + now + ", " + RemoteSub.Describe(player)
+                    Log.Info("depth warning: " + now + ", " + RemoteSub.Describe(player)
                         + " crush depth=" + Feet(player.vesselmovement.currentCrushDepth).ToString("0") + "ft");
                     nextHorn = 0f;
                 }

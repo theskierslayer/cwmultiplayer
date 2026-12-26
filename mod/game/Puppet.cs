@@ -1,7 +1,7 @@
 using CWMultiplayer.Net;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>A sub in this game that the other player's game moves, instead of this game's AI.</summary>
     internal sealed class Puppet

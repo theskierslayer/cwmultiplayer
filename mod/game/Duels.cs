@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 using CWMultiplayer.Net;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// What a duel can be made of, and how to start one. The maps are the places of the game's own single
@@ -188,9 +188,9 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                ProbePlugin.Log.LogError("duel maker: the game's lists cannot be read: " + e);
+                Log.Error("duel maker: the game's lists cannot be read: " + e);
             }
-            ProbePlugin.Log.LogInfo("duel maker: " + maps.Count + " maps, " + subs.Count + " subs");
+            Log.Info("duel maker: " + maps.Count + " maps, " + subs.Count + " subs");
         }
 
         private static void LoadMaps()

@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.11.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.12.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -21,25 +21,35 @@ Alone, you can play the [custom campaign](#custom-campaign) too, or [test the mu
 ## What you need
 
 - The Steam version of Cold Waters on Windows, version 1.15g. Other versions have not been checked.
-- A friend with the same game and the same mod version. Give them the same zip you used.
+- A friend with the same game and the same mod version. Give them the same installer you used.
 - DotMod on both PCs or on neither. If you use it, both of you need the same version, with the same files.
 - Steam running, if you want to use invites. Without it, you can join with a code instead.
 
 ## Install
 
-There is no public download yet. The mod comes as a zip named `CWMultiplayer-test-<version>.zip`.
+There is no public download yet. The mod comes as one program:
+
+| File | Which version |
+|---|---|
+| `CWMultiplayer-Installer-<version>.exe` | Public: the mod writes no log |
+| `CWMultiplayer-Installer-<version>-dev.exe` | Dev: the mod writes a log, which helps to find problems |
+
+You and your friend can use either one, as long as the version number is the same.
 
 1. Close Cold Waters.
-2. Open the game folder. In Steam, right-click Cold Waters and choose **Manage > Browse local files**. It is the folder that
-   holds `ColdWaters.exe`.
-3. Extract everything in the zip into that folder. `winhttp.dll` and the `BepInEx` folder must sit right next to
-   `ColdWaters.exe`, not inside another folder.
-4. Start the game from Steam.
+2. Open the installer. It looks for the game in your Steam libraries. If it does not find it, press **Browse...** and choose the folder that holds
+   `ColdWaters.exe`. In Steam, right-click the game and choose **Manage > Browse local files** to see where that is.
+3. Tick the box if you also want [DotMod](#dotmod). You and your friend need the same choice.
+4. Press **Install or update** and wait for **DONE**. If it says **STOPPED**, the message says why.
+5. Start the game from Steam.
 
 A **Multiplayer** entry should appear in the main menu, below **Single Mission**. If it does not, see
 [Troubleshooting](#troubleshooting).
 
-The mod replaces no game files. It is loaded when the game starts, by the mod loader BepInEx, which is in the zip.
+The installer is new in 0.12.0. Its parts pass their tests, but it has not been run on Windows yet. It is not signed, so Windows may warn about an unknown publisher.
+
+Without DotMod, no game file is replaced. The mod is loaded when the game starts, by the mod loader BepInEx, which the installer adds. If you already have
+BepInEx for other mods, the installer uses yours and leaves it as it is.
 
 ## Host a session
 
@@ -80,7 +90,7 @@ if you host for longer than that, stop and host again before someone new joins w
 - **By code:** open **Multiplayer**, paste the code into the box and press **Join**. Capital letters, spaces and dashes do not matter.
 
 The two games then check that you have the same game version, DotMod and game data, and mod versions that understand each other. If
-something differs, the message says what. Some mod versions can connect but behave differently, so still use the same zip on both PCs.
+something differs, the message says what. Some mod versions can connect but behave differently, so still use the same version on both PCs.
 
 ## Set up the duel in the lobby
 
@@ -206,33 +216,43 @@ estimates. A sub that is not on the list keeps the game's own depths.
 
 ## DotMod
 
-The mod works with and without DotMod. It was checked with DotMod 0.4c.
+The mod works with and without DotMod. The installer offers DotMod 0.4c, the version it was checked with.
 
 **Do not install DotMod versions before 0.4c.** According to DotMod's own release notes, they held code that could delete the game folder.
 
-The `tools/dotmod` folder in this repository has an installer that fetches the checked version:
-
-1. Put the folder inside your Cold Waters folder and name it `CWMultiplayer-Tools`.
-2. Close the game and double-click **Install DotMod.bat**. It downloads about 710 MB and needs about 3 GB free.
-3. Wait for the green **DONE**. If you see a red **STOPPED**, the message says why.
-
-It first copies the one game file that DotMod replaces into `CWMultiplayer-Backup`. Keep that folder, because **Remove DotMod.bat** needs
-it to bring the plain game back.
+- Tick the DotMod box in the installer. It downloads about 710 MB from DotMod's GitHub page and needs about 3 GB free while it installs.
+- It checks the whole download before it changes a game file. It needs the plain game, version 1.15g, to start from.
+- It first copies the one game file that DotMod replaces into `CWMultiplayer-Backup`. Keep that folder, because removing DotMod needs it.
+- If DotMod 0.4c is already installed, the box is ticked and locked.
 
 DotMod has a newer menu, `UseNewGUI`, which is off by default. Leave it off, because the Multiplayer entry is only added to the classic menu.
 
 ## Update, turn off or remove
 
-- **Update:** close the game and extract the new zip over the old one. Your campaign is kept. Your friend needs the same version.
-- **Turn off for now:** rename `winhttp.dll` to `winhttp.dll.off`. Rename it back to turn the mod on.
-- **Remove:** this also deletes your campaign. Delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `CWMultiplayer-README.txt` and the `BepInEx` folder.
-  If you use other BepInEx mods, delete only `BepInEx\plugins\CWMultiplayer` and `CWMultiplayer-README.txt`.
+- **Update:** close the game, open the new installer and press **Install or update**. Your campaign is kept, also from the test versions that came as a zip. Your friend
+  needs the same version.
+- **Turn off for now:** rename `winhttp.dll` in the game folder to `winhttp.dll.off`. Rename it back to turn the mod on. This also turns off other BepInEx mods.
+- **Remove:** open the installer and press **Remove**. This also deletes your saved campaign. If the installer can remove DotMod, it asks whether you want
+  that too. BepInEx stays if you had it before or other mods use it.
 
-Removing the mod does not remove DotMod, and removing DotMod does not remove this mod.
+If DotMod cannot be removed this way, choose **Properties > Installed Files > Verify integrity** for the game in Steam, which brings the plain game files back.
 
 ## Troubleshooting
 
-The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh each time the game starts, so copy it before you restart.
+Only the dev version writes a log: `BepInEx\LogOutput.log` in the game folder. It starts afresh each time the game starts, so copy it before you restart. With the public
+version, install the dev version with the same number over it, and make the problem happen again.
+
+### Installing
+
+| Message | What to try |
+|---|---|
+| Cold Waters is not in this folder. ... | Choose the folder that has `ColdWaters.exe` in it. |
+| Cold Waters is running. ... | Close it. If you do not see it, end it in Task Manager. |
+| Windows did not allow it ... | Answer **Yes** when the installer offers to open again as administrator. |
+| Another mod loader is installed ... | Another mod put its own `winhttp.dll` in the game folder. Remove that mod first. |
+| Your game code is not the plain version 1.15g ... | In Steam, choose **Properties > Installed Files > Verify integrity**, then try again. |
+| The DotMod download failed ... | Check your connection and try again. |
+| ... is a link to another place. ... | A folder in the game folder points somewhere else. Remove that link yourself. |
 
 ### Starting the game
 
@@ -241,7 +261,7 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 | The game does not open | End any old Cold Waters in Task Manager and try again. If it still does not open, [turn the mod off](#update-turn-off-or-remove). If it opens then, the mod is the cause, and the log should show why. |
 | No Multiplayer entry in the menu | Check that `winhttp.dll` is next to `ColdWaters.exe`. With DotMod, check that `UseNewGUI` is off. Then look in the log: it should say `MOD READY` and `menu: Multiplayer entry added`. |
 | The log says `MOD LOADED WITH ... FAILED HOOKS` | Your game version is not one the mod knows, or another mod changes the same things. |
-| There is no log | The mod loader did not start. Extract the zip again, and check whether your antivirus removed `winhttp.dll`. |
+| There is no log, with the dev version | The mod loader did not start. Run the installer again, and check whether your antivirus removed `winhttp.dll`. |
 
 ### Steam
 
@@ -249,7 +269,7 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 |---|---|
 | Steam: not available. Is Steam running? | Start Steam, sign in, and start the game from Steam. |
 | The Steam overlay is off ... | Turn on the overlay in Steam's settings, or use the join code. |
-| Steam: could not load steam_api.dll ... | Extract the zip again. |
+| Steam: could not load steam_api.dll ... | Run the installer again. |
 | Could not join: the session is full or has ended. | Ask your friend to host again and send a new invite. |
 
 ### Connecting
@@ -261,9 +281,9 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 | The join code is wrong or from an older session. | Ask the host for the code now on their page. |
 | Could not reach the host. ... | The host must still be hosting, and their page must say the router opened the port. Otherwise use a Steam invite. |
 | The host did not answer. | Something answered but did not finish connecting. Try again, or use a Steam invite. |
-| The host has a different version of this mod. | Install the same zip on both PCs. |
+| The host has a different version of this mod. | Install the same version on both PCs. |
 | Your game version or DotMod differs from the host's. | Both need game version 1.15g, and the same DotMod or none. |
-| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Install DotMod again on both PCs, or verify the game files in Steam and remove other mods. |
+| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Verify the game files in Steam and remove other mods on both PCs, then run the installer again with the same DotMod choice. |
 | The session already has two players. | Only two can play. |
 | Lost the connection to ... | Nothing arrived for 90 seconds. Host again and rejoin. |
 
@@ -276,7 +296,7 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 | "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
 | "... is in a different mission." | Both of you must start the same mission. |
 | "Campaign battles cannot be shared." | Use the lobby or a single mission. |
-| "The session was closed because of an error. ..." | Host again, and send the log. |
+| "The session was closed because of an error." | Host again, and send the log. |
 | "The battle could not be started." | Send the log, which says why. |
 
 When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name.
@@ -286,7 +306,7 @@ The mod does not write the join code or Steam IDs to it.
 
 - Two players only.
 - Missiles, surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, a second real player, joining by code from another PC, and opening a router port. The
+- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, the installer, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.

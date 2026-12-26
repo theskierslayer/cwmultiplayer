@@ -6,7 +6,7 @@ using System.Threading;
 using CWMultiplayer.Net;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>Hosting, joining, and what the two games tell each other during a mission.</summary>
     internal sealed class Multiplayer
@@ -333,10 +333,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                // What the friend sent has led to this, so it would happen again in the next frame.
-                ProbePlugin.Log.LogError("the session caused an error: " + e);
-                Leave();
-                report("The session was closed because of an error. Details are in the log file.");
+                CloseAfter(e);
             }
             Gather();
         }
@@ -519,7 +516,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                ProbePlugin.Log.LogError("could not start the battle: " + e);
+                Log.Error("could not start the battle: " + e);
                 report("The battle could not be started.");
                 CancelLoading();
             }
@@ -534,8 +531,25 @@ namespace CWMultiplayer.Probe
         /// <summary>Moves the subs that the friend's game commands. Runs with the game's own movement.</summary>
         internal void FixedUpdate()
         {
-            RemoteSub.Move(Time.realtimeSinceStartup, Time.deltaTime);
-            EnemySubs.Move(Time.realtimeSinceStartup, Time.deltaTime);
+            try
+            {
+                RemoteSub.Move(Time.realtimeSinceStartup, Time.deltaTime);
+                EnemySubs.Move(Time.realtimeSinceStartup, Time.deltaTime);
+            }
+            catch (Exception e)
+            {
+                CloseAfter(e);
+            }
+        }
+
+        /// <summary>What the friend sent has led to an error, which would happen again in the next frame.</summary>
+        private void CloseAfter(Exception problem)
+        {
+            Log.Error("the session caused an error: " + problem);
+            RemoteSub.Forget();
+            EnemySubs.TakeAll();
+            Leave();
+            report("The session was closed because of an error.");
         }
 
         private void Exchange()

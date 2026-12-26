@@ -1,9 +1,10 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.11.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.12.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
+- [Branches and the log](#branches-and-the-log)
 - [Build](#build)
 - [Test](#test)
 - [How the code fits together](#how-the-code-fits-together)
@@ -13,7 +14,7 @@ For anyone who works on the mod's code. It describes version 0.11.0. To play, se
 - [Working with DotMod](#working-with-dotmod)
 - [Pitfalls](#pitfalls)
 - [Common changes](#common-changes)
-- [Make a test zip](#make-a-test-zip)
+- [The installer](#the-installer)
 - [Not finished](#not-finished)
 
 ## How it works in short
@@ -39,45 +40,51 @@ There is no separate server. The host's game listens, and the guest connects to 
 | Path | What it is |
 |---|---|
 | `mod/net/` | Connections, messages, lobby rules and the simulated friend. It uses nothing from the game or Unity, so it can be tested alone. |
-| `mod/probe/` | The part that runs inside the game: hooks, menu page, Steam, subs, weapons |
-| `mod/build-probe.sh` | Builds both into `build/CWMultiplayer.Probe.dll` |
-| `tests/` | Tests for `mod/net` |
+| `mod/game/` | The part that runs inside the game: hooks, menu page, Steam, subs, weapons |
+| `mod/build.sh` | Builds `net` and `game` into `build/CWMultiplayer.dll` |
+| `tests/` | Tests for `mod/net` and the installer |
 | `tools/HookCheck.cs` | Checks the hooks against a copy of the game code, outside the game |
-| `tools/dotmod/` | DotMod installer and remover for Windows |
+| `installer/` | The Windows installer, which holds the mod and can add DotMod |
 | `docs/` | This documentation |
 
-"Probe" is left over from the first feasibility test. It is now the mod itself.
-
 The branch `claude/standalone-server` holds an earlier Python server with its own window. It is on hold, because hosting moved into the game.
+
+## Branches and the log
+
+Work happens on `dev`. `public` is the same code with logging off. They differ in one line, `Log.On` in `mod/game/Log.cs`.
+
+With `Log.On` off, the mod writes nothing, not even errors, and the installer turns off BepInEx's own log file too. Always write through `Log.Info`, `Log.Warning` or
+`Log.Error`, never to BepInEx directly. Messages on the screen do not depend on it, so whatever a player must know goes on the screen.
 
 ## Build
 
 You need:
 
 - **Mono** with `mcs`. On Ubuntu 24.04 this is enough for the tests:
-  `sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil`
+  `sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil libmono-system-io-compression4.0-cil`
 - **Your own copy of the game**, for the folder `ColdWaters_Data/Managed`
-- **BepInEx 5, 32-bit (x86).** Version 5.4.23.2 is the one in the test zip. The build needs its `BepInEx/core` folder.
+- **BepInEx 5, 32-bit (x86).** Version 5.4.23.2 is the one in the installer. The build needs its `BepInEx/core` folder.
 
 ```sh
-mod/build-probe.sh "<game>/ColdWaters_Data/Managed" "<BepInEx>/core"
+mod/build.sh "<game>/ColdWaters_Data/Managed" "<BepInEx>/core"
 ```
 
-Copy `build/CWMultiplayer.Probe.dll` to `BepInEx/plugins/CWMultiplayer/` in the game folder, next to `steam_api.dll`, and restart the game.
+Copy `build/CWMultiplayer.dll` to `BepInEx/plugins/CWMultiplayer/` in the game folder, next to `steam_api.dll`, and restart the game. For the first time on a PC, use [the installer](#the-installer), which
+also sets up BepInEx.
 
 The game runs on Unity 5.4 with an old Mono. The build therefore uses C# 6 and the game's own `mscorlib.dll` and `System.dll`, so newer .NET
 functions fail at compile time instead of in the game. Never commit files from the game, BepInEx or Steam. `.gitignore` covers `*.dll` and `*.exe`.
 
 ## Test
 
-### Network tests
+### Automatic tests
 
 ```sh
 tests/run.sh
 ```
 
-This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or `FAILED` for each test and ends with `ALL OK`. The tests use
-real connections on this PC and a clock they set themselves. They cover:
+This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or `FAILED` for each test, and `ALL OK` after the network tests and again after the installer tests. The network tests use
+real connections on this PC and a clock they set themselves. The network tests cover:
 
 - join codes, joining, every reason for refusal, and the lobby's rules
 - the simulated friend, as an opponent and as a comrade
@@ -86,7 +93,10 @@ real connections on this PC and a clock they set themselves. They cover:
 - forged, repeated, oversized, out-of-range and random messages, floods, and silent or stalled players
 - the router code, against a pretend router
 
-They compile `mod/net` with desktop Mono, which has more functions than the game's. Only a build of the mod shows that the code also fits the game.
+The installer tests use a made-up game folder and a small made-up DotMod. They cover installing, updating, removing, a BepInEx that was there before, changed downloads,
+paths outside the game folder and links. The window, the real download and Windows itself are not tested.
+
+The tests compile `mod/net` with desktop Mono, which has more functions than the game's. Only a build of the mod shows that the code also fits the game.
 
 ### Hook check
 
@@ -95,7 +105,7 @@ and fields that are missing from a game version.
 
 Make one folder for the plain game and one for DotMod. Put in each:
 
-- the built `CWMultiplayer.Probe.dll`, the same one in both
+- the built `CWMultiplayer.dll`, the same one in both
 - every file from `BepInEx/core`
 - from that game's `ColdWaters_Data/Managed`: `Assembly-CSharp.dll`, `Assembly-CSharp-firstpass.dll`, `UnityEngine.dll`, `UnityEngine.UI.dll` and
   `UnityEngine.Networking.dll`
@@ -104,7 +114,7 @@ Make one folder for the plain game and one for DotMod. Put in each:
 Then run this in each folder:
 
 ```sh
-mcs -langversion:6 -out:HookCheck.exe -r:CWMultiplayer.Probe.dll -r:0Harmony.dll \
+mcs -langversion:6 -out:HookCheck.exe -r:CWMultiplayer.dll -r:0Harmony.dll \
   -r:Assembly-CSharp.dll -r:UnityEngine.dll <repository>/tools/HookCheck.cs
 mono HookCheck.exe
 ```
@@ -113,9 +123,9 @@ It ends with `ALL OK` or the number that failed.
 
 ### In the game
 
-Nothing here can test the game itself, Steam or a real router. After a change to `mod/probe`:
+Nothing above can test the game itself, Steam or a real router. After a change to `mod/game`:
 
-1. Start the game and look for `MOD READY` in `BepInEx/LogOutput.log`.
+1. Start the game with a dev build and look for `MOD READY` in `BepInEx/LogOutput.log`.
 2. Play a duel with [the simulated friend](player-guide.md#test-alone).
 3. Read the log. While a friend's sub is in the mission, it records both subs every five seconds: place, depth, heading, speed and damage. It
    also records every shot, homing, hit, noisemaker and message from the game.
@@ -123,7 +133,7 @@ Nothing here can test the game itself, Steam or a real router. After a change to
 ## How the code fits together
 
 ```
-ProbePlugin ── starts everything, calls it each frame
+MultiplayerPlugin ── starts everything, calls it each frame
  ├─ Hooks          attaches to the game's functions
  ├─ MainMenu       the Multiplayer entry and page
  ├─ Depths         published test and crush depths, also in single player
@@ -163,11 +173,11 @@ The messages are described in [Network messages](protocol.md).
 `GameFiles` counts the `.txt` files in `StreamingAssets` whose own name, or whose folder's name, starts with one of the words in its `Relevant` list,
 such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key bindings may differ. Line endings are ignored.
 
-### `mod/probe`
+### `mod/game`
 
 | File | Job |
 |---|---|
-| `ProbePlugin.cs` | The BepInEx plugin, with the version number, the message line, the log and the hook table |
+| `MultiplayerPlugin.cs` | The BepInEx plugin, with the version number, the message line, the log and the hook table |
 | `Multiplayer.cs` | Hosting, joining, and what the games tell each other in a mission |
 | `MainMenu.cs` | Copies the Single Mission button to make the Multiplayer entry, and draws the pages |
 | `Duels.cs` | Reads the maps and subs from the game's files and starts a mission the way the mission editor does |
@@ -190,7 +200,7 @@ with the game's own movement. Only two things run on other threads: hashing the 
 ## Hooks into the game
 
 The mod changes no game files. It attaches to the game's functions with Harmony while the game runs, by name and one at a time, so one miss does not
-stop the rest. The table is in `ProbePlugin.cs`.
+stop the rest. The table is in `MultiplayerPlugin.cs`, together with the hooks.
 
 | Game function | Hook | Why |
 |---|---|---|
@@ -232,7 +242,7 @@ The host's game keeps the campaign. Alone, nothing about it goes over the networ
 - **Start.** `Duels.Start` builds the mission, as for a lobby duel, with one group for each enemy.
 - **Result.** `Multiplayer.Judge` watches the battle and hands the result to `MatchEnd`. A win raises `Cleared` and is saved at once.
 - **Difficulty.** The plain game and DotMod keep the setting in different places, so `Difficulty` finds both by name. The player's own setting is put back after the battle.
-- **Progress** is one line in `BepInEx/config/theskierslayer.cwmultiplayer.probe.cfg`: the packed settings as hexadecimal, and the name of the player's sub. The
+- **Progress** is one line in `BepInEx/config/theskierslayer.cwmultiplayer.cfg`: the packed settings as hexadecimal, and the name of the player's sub. The
   file can be edited by anyone, so it is checked like a message. If `CampaignSettings.Pack` changes, raise its `Format`. Older saves are then dropped.
 
 With a friend:
@@ -253,8 +263,8 @@ DotMod replaces `Assembly-CSharp.dll`, so the mod must not replace it too, and m
 - Where they differ, look things up by name while the game runs. `SharedWeapons.ModelOf` does so for `weaponObject`, a field in the plain game and a property in DotMod.
 - Hooks are found by name only, because `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod.
 - DotMod keeps single missions in `missions/single/`. `Duels.LoadMaps` handles both.
-- `tools/dotmod/dotmod.ps1` is tied to one commit of DotMod by its file count and the hash of its code file. To move to a newer DotMod, check that version
-  first, then change `$Commit`, `$FileCount` and `$DotModHash` together.
+- The installer is tied to one commit of DotMod. To move to a newer one, check that version first, then change `Commit`, `Files` and the hashes in `CodeFiles` in
+  `installer/DotMod.cs` together.
 
 ## Pitfalls
 
@@ -296,26 +306,42 @@ Each of these has already gone wrong once, or is easy to get wrong.
 2. Check it in `Duels.IsKnown`, use it in `Duels.Compose`, and draw it in `MainMenu.DrawDuel`.
 3. Raise `Wire.Version`.
 
-## Make a test zip
+## The installer
 
-There is no script for this yet. The zip has the game folder's layout, so players extract it straight into the game folder. Zip the contents
-of your folder, not the folder itself:
+`installer/` is a small Windows program that carries the mod inside it.
 
-| File | From |
+| File | Job |
 |---|---|
-| `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx/core/` | BepInEx 5.4.23.2 for Windows x86, without its changelog |
-| `BepInEx/config/BepInEx.cfg` | Ours. It starts BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without it, BepInEx does not start in this old Unity. |
-| `BepInEx/plugins/CWMultiplayer/CWMultiplayer.Probe.dll` | The build |
-| `BepInEx/plugins/CWMultiplayer/steam_api.dll` | Valve's file (Steamworks SDK 1.57), unchanged, from the Windows-x86 folder of the `Steamworks.NET-Standalone_20.2.0.zip` release |
-| `CWMultiplayer-README.txt` | Short instructions for players |
+| `Program.cs` | The window |
+| `GameFolder.cs` | Finds the game in the Steam libraries. Every file that is written or deleted goes through it. It refuses paths outside the game folder, and links. |
+| `ModFiles.cs` | Installs and removes the mod and BepInEx, changes the BepInEx settings, and cleans up after versions before 0.12.0 |
+| `DotMod.cs` | Downloads, checks, installs and removes DotMod |
+| `README.txt` | Becomes `CWMultiplayer-README.txt` in the game folder |
+| `build.sh` | Builds the mod and the installer |
 
-The SHA-256 of that `steam_api.dll` is `df431862608823f54df423428296273e1ca65c9928fa93633b882fe1c3d7d153`.
+It writes a small marker file when it installs BepInEx itself. Without the marker, BepInEx belongs to the player and is neither changed nor removed. The settings it writes start
+BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without them, BepInEx does not start in this old Unity.
 
-Before you make one:
+### Build it
 
-1. Raise the version in the `BepInPlugin` line of `ProbePlugin.cs`, and in the README text.
+You also need `python3`, `unzip` and Mono's Windows Forms: `sudo apt-get install libmono-system-windows-forms4.0-cil libmono-system-drawing4.0-cil`
+
+```sh
+installer/build.sh "<game>/ColdWaters_Data/Managed" BepInEx_win_x86_5.4.23.2.zip steam_api.dll
+```
+
+- The BepInEx zip is the one from BepInEx's GitHub release.
+- `steam_api.dll` is Valve's file (Steamworks SDK 1.57), from the Windows-x86 folder of the `Steamworks.NET-Standalone_20.2.0.zip` release.
+
+The script checks the SHA-256 of both and stops if either is a different file. Use the plain game's `Managed` folder. The result is
+`build/CWMultiplayer-Installer-<version>.exe`, with `-dev` at the end if logging is on.
+
+### Release a version
+
+1. Raise `Version` in `MultiplayerPlugin.cs`. The installer takes its number from there.
 2. Raise `Wire.Version` if the new version cannot play with the last one. The games compare only this number, not the mod version.
-3. Run the network tests, the hook check for both game versions, and a duel in the game.
+3. Run the tests, the hook check for both game versions, and a battle in the game.
+4. Build the dev installer from `dev`. Then bring `dev` into `public`, keep `On = false` in `mod/game/Log.cs`, and build the public one.
 
 Before a public release, check Valve's terms for passing on `steam_api.dll`, and include the BepInEx license.
 
@@ -323,7 +349,7 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 
 - **Missiles** are not shared.
 - **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, and the campaign, alone or together.
-- **Installer.** Players still extract a zip by hand.
+- **The installer has not run on Windows yet.** It passes its tests with Mono on Linux.
 - **Many weapons at once.** Only the first 16 torpedoes and decoys that each game steers are shared.
 
 The order of work is in the [plan](plan.md#steps).
