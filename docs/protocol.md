@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 4, used by mod versions 0.7.0 to 0.10.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 7, used since mod version 0.11.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
@@ -66,16 +66,21 @@ code, then the game data. The guest checks the host's proof too.
 
 ## Protection after joining
 
-Every later message ends in a 16-byte tag, the first half of an HMAC-SHA256:
+Every later message is encrypted and ends in a 16-byte tag. Both are made with HMAC-SHA256:
 
 ```
-to host  = HMAC(key, "to host"  | host nonce | guest nonce)
-to guest = HMAC(key, "to guest" | host nonce | guest nonce)
-tag      = HMAC(key of this direction, "message" | counter (8 bytes) | type and content), first 16 bytes
+tag key  = HMAC(key, "to host" or "to guest" | host nonce | guest nonce)
+mask key = HMAC(key, "mask to host" or "mask to guest" | host nonce | guest nonce)
+mask     = HMAC(mask key, "mask" | counter (8 bytes) | block (4 bytes)) for each block of 32 bytes, from 0
+hidden   = type and content, XOR mask
+tag      = HMAC(tag key, "message" | counter (8 bytes) | hidden), first 16 bytes
+message  = hidden | tag
 ```
 
 Each direction counts its messages from 0. The counter is not sent, so a forged, repeated, missing or reordered message fails the check
-and ends the session. Messages are authenticated but **not encrypted**.
+and ends the session. The tag is checked before anything is decrypted.
+
+The messages of [joining](#joining) are signed but not encrypted, so names and the fingerprints of the game files can be read on the way.
 
 ## Message types
 
@@ -85,15 +90,18 @@ and ends the session. Messages are authenticated but **not encrypted**.
 | `State` | 11 | Every 0.1 s in the same mission | The sender's sub |
 | `Ping` | 12 | After 2 s with nothing sent | Nothing |
 | `Leave` | 13 | When the sender leaves the session | Nothing |
-| `Weapons` | 14 | With every `State` | All the sender's torpedoes and decoys in the water |
+| `Weapons` | 14 | With every `State` | All torpedoes and decoys in the water that the sender's game steers |
 | `WeaponGone` | 15 | When a weapon of the receiver ends in the sender's game | Weapon ID (2), whether it hit (1) |
-| `Countermeasure` | 16 | When the sender drops a noisemaker or leaves a knuckle | Type (2), x, y, z (floats) |
+| `Countermeasure` | 16 | When the sender, or an enemy its game commands, drops a noisemaker or leaves a knuckle | Type (2), x, y, z (floats) |
 | `Damage` | 17 | Every 2 s, and at once when sinking | Damage from 0 to 1 (float), whether it is sinking (1) |
 | `Lobby` | 18 | When the sender's lobby state changes | See below |
-| `Start` | 19 | Host only, when the host starts the duel | Nothing. It means the duel in the last `Lobby` message. |
+| `Start` | 19 | Host only, when the host starts the battle | Nothing. It means the battle in the last `Lobby` message. |
+| `Enemies` | 20 | Every 0.2 s in a shared campaign battle | See below |
+| `BattleWon` | 21 | Guest only, when every enemy of a shared campaign battle is sunk | Number of the battle (1 byte) |
 
-Mission numbers are 1000 plus the number of a single mission, 2000 plus that of a training mission, or 3000 plus the map of a lobby duel.
-`State`, `Weapons` and the three combat events are ignored while the sender has not announced a mission.
+Mission numbers are 1000 plus the number of a single mission, 2000 plus that of a training mission, 3000 plus the map of a lobby duel, or
+5000 plus the number of a shared campaign battle.
+`State`, `Weapons`, `Enemies` and the three combat events are ignored while the sender has not announced a mission.
 
 ### State, 34 bytes
 
@@ -103,10 +111,10 @@ Mission numbers are 1000 plus the number of a single mission, 2000 plus that of 
 | 4-15 | x, y, z | x and z from -5000 to 5000, y from 900 to 1001 |
 | 16-27 | Pitch, heading, roll in degrees | -360 to 360 |
 | 28-31 | Speed | -3 to 7 |
-| 32 | Telegraph (signed) | 0 to 6. Versions before 0.10.0 allowed -1 to 10. |
+| 32 | Telegraph (signed) | 0 to 6 |
 | 33 | Flags: 1 cavitating, 2 active sonar | 0 to 3 |
 
-### Weapons, 29 bytes each, at most 12
+### Weapons, 29 bytes each, at most 16
 
 | Bytes | Field | Allowed |
 |---|---|---|
@@ -115,30 +123,56 @@ Mission numbers are 1000 plus the number of a single mission, 2000 plus that of 
 | 4-15 | x, y, z | As in `State` |
 | 16-23 | Pitch, heading | -360 to 360 |
 | 24-27 | Speed in game units per second | 0 to 5 |
-| 28 | Flags: 1 searching, 2 homing on the receiver, 4 passive | 0 to 7 |
+| 28 | Flags: 1 searching, 2 homing on the receiver, 4 passive, 8 fired by a computer enemy | 0 to 15 |
 
 The list is always complete. A weapon that is missing from it has ended.
 
-### Lobby, 12 bytes
+### Enemies, 5 bytes and 36 for each enemy, at most 8
+
+In a shared campaign battle, each enemy is commanded by one of the two games. The host decides which. Each game reports the enemies it commands,
+and every sunk one.
+
+| Bytes | Field | Allowed |
+|---|---|---|
+| 0 | One bit for each enemy that the guest's game commands | 0 when the guest sends it |
+| 1-4 | Sender's clock in milliseconds | Any |
+
+Then for each enemy:
+
+| Bytes | Field | Allowed |
+|---|---|---|
+| 0 | Place in the battle's list of enemies | 0 to 7, each once |
+| 1-30 | Bytes 4 to 33 of a `State` | As in `State` |
+| 31-34 | Damage | 0 to 1 |
+| 35 | Whether it is sinking | 0 or 1 |
+
+### Lobby, 24 bytes
 
 | Bytes | Field |
 |---|---|
 | 0-1 | Map: its number in the game's list of single missions, or 0 for none yet |
 | 2, 3, 4, 5 | Place of the time, weather, sea and sonar layer in their lists |
 | 6-9 | Seed for the sonar conditions, so both games roll the same |
-| 10 | Place of the sender's sub in the list of subs |
-| 11 | Ready: 0 or 1 |
+| 10 | Number of the campaign battle, or 0 for a duel |
+| 11 | Battles in the campaign, at most 20 |
+| 12 | Difficulty, 0 to 3 |
+| 13 | Number of enemies, at most 8. 0 for a duel, and only then. |
+| 14-21 | Place of each enemy in the list of subs |
+| 22 | Place of the sender's sub in the list of subs |
+| 23 | Ready: 0 or 1 |
 
-The guest sends the host's duel back, to show what it is ready for. The host can only start when the two are equal. The guest's game loads
-the duel only if its player is ready for exactly that one.
+The guest sends the host's battle (bytes 0 to 21) back, to show what it is ready for. The host can only start when the two are equal. The guest's
+game loads the battle only if its player is ready for exactly that one.
 
 ## Limits
 
-Breaking a limit closes the connection.
+Breaking a limit closes the connection, unless the table says otherwise. Lines in the log about players who come and go are limited too: after 20, one every 10 seconds.
 
 | Limit | Value |
 |---|---|
-| Connections waiting to finish joining | 4 |
+| Direct connections waiting to finish joining | 16, and 4 from one address |
+| Steam links waiting to finish joining | 4 |
+| New direct connections taken in one frame | 8. The rest wait. |
 | Time to finish joining | 25 s |
 | Silence once connected | 90 s, because loading a mission freezes the game |
 | Messages | 40 a second on average, with 3600 saved up for after a freeze |
@@ -157,11 +191,12 @@ A code is 15 bytes, written as 24 characters in groups of four:
 | 8 | The session's secret |
 | 1 | First byte of the SHA-256 of the rest, to catch typing mistakes |
 
-The characters are `ABCDEFGHJKMNPQRSTVWXYZ0123456789`, five bits each, highest bit first. There is no I, L, O or U.
+The characters are `ABCDEFGHJKMNPQRSTVWXYZ0123456789`, five bits each, highest bit first. There is no I, L, O or U. Codes
+with an address that is not a single PC, 0.x.x.x or 224.0.0.0 and above, are refused.
 
 ## Steam lobby
 
-The host opens a friends-only lobby for two and puts the secret in its data under `cwmp_secret`, as hexadecimal bytes joined by dashes. The
+The host opens a private lobby for two, which only invited players can enter, and puts the secret in its data under `cwmp_secret`, as hexadecimal bytes joined by dashes. The
 guest reads it from there, sends to the lobby's owner, and joins with the same steps as above. The host only listens to members of its lobby.
 
 ## Changing the format

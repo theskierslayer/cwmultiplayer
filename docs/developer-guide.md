@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.10.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.11.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -18,8 +18,8 @@ For anyone who works on the mod's code. It describes version 0.10.0. To play, se
 
 ## How it works in short
 
-Cold Waters knows one player sub. The mod keeps that: each player is "the player" in their own game, and the first enemy submarine of
-the mission stands in for the other one. Its AI is switched off, and it follows the positions the other game sends.
+Cold Waters knows one player sub. The mod keeps that: each player is "the player" in their own game, and another submarine of
+the mission stands in for the other one. In a duel that is the first enemy. Its AI is switched off, and it follows the positions the other game sends.
 
 The two games never run in step, because the game uses random numbers for launches, homing and hits. So results are sent, not worked out twice:
 
@@ -29,7 +29,8 @@ The two games never run in step, because the game uses random numbers for launch
 | Where a torpedo is and what it chases | The game of the player who fired it |
 | Whether a torpedo hits, and the damage | The game of the player who is hit |
 | Whether a sub sinks | Its player's game |
-| Who may join, the map and the conditions | The host's game |
+| A computer enemy, and what it fires | The game that commands it, see [The campaign](#the-campaign) |
+| Who may join, the map, the conditions, and which game commands which enemy | The host's game |
 
 There is no separate server. The host's game listens, and the guest connects to it directly or through Steam.
 
@@ -79,8 +80,9 @@ This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or 
 real connections on this PC and a clock they set themselves. They cover:
 
 - join codes, joining, every reason for refusal, and the lobby's rules
-- the simulated friend sailing and fighting
-- the campaign's settings and battle plans
+- the simulated friend, as an opponent and as a comrade
+- the campaign's settings and battles, and the reports about enemies
+- encryption
 - forged, repeated, oversized, out-of-range and random messages, floods, and silent or stalled players
 - the router code, against a pretend router
 
@@ -130,11 +132,13 @@ ProbePlugin ── starts everything, calls it each frame
  └─ Multiplayer    one session and the mission in it
      ├─ HostedSession / Session    connection and joining ── TcpLink or SteamLink
      ├─ PortOpener                 opens the router's port
-     ├─ Lobby                      who agreed to which duel
+     ├─ Lobby                      who agreed to which battle
      ├─ Duels                      lists of maps and subs, starts the mission
-     ├─ RemoteSub                  the friend's sub
+     ├─ RemoteSub                  the friend's sub ── Puppet (a sub that the other game moves)
+     ├─ EnemySubs                  the campaign's enemies ── Puppet
      ├─ SharedWeapons              torpedoes, decoys, noisemakers
-     ├─ Campaign                   battles against computer subs ── Difficulty
+     ├─ Campaign                   the campaign and its progress
+     ├─ Difficulty                 the game's difficulty during a battle
      ├─ MatchEnd                   result on screen, back to the lobby
      └─ SimulatedFriend            pretend guest for testing alone
 ```
@@ -143,16 +147,16 @@ ProbePlugin ── starts everything, calls it each frame
 
 | File | Job |
 |---|---|
-| `Wire.cs` | Message building blocks, identity, `SubState`, and `Channel`, which signs and checks messages |
+| `Wire.cs` | Message building blocks, identity, `SubState`, and `Channel`, which encrypts, signs and checks messages |
 | `TcpLink.cs` | `ILink`, the interface of a connection, and the direct TCP one. It never blocks and uses fixed memory. |
-| `Session.cs` | `Session` is the talk with one player. `HostedSession` listens and keeps one guest. |
-| `Lobby.cs` | `DuelSettings`, `LobbyState` and the rule that both must agree on the same duel |
-| `Combat.cs` | `WeaponState` and `CombatEvent` |
-| `Campaign.cs` | `CampaignSettings`, and `BattlePlan`, which works out each battle |
+| `Session.cs` | `Session` is the talk with one player. `HostedSession` listens and keeps one guest. `LimitedReports` keeps strangers from filling the log. |
+| `Lobby.cs` | `BattleSettings` (a duel or a campaign battle), `LobbyState`, and the rule that both must agree on the same battle |
+| `Combat.cs` | `WeaponState`, `CombatEvent`, `EnemyState` and `EnemyReport` |
+| `Campaign.cs` | `CampaignSettings`, which also works out each battle |
 | `JoinCode.cs` | Address, port and secret as one text |
 | `PortOpener.cs` | Asks the router for a port by UPnP, on its own thread |
 | `GameFiles.cs` | One hash over the data files that change a fight |
-| `SimulatedFriend.cs` | A guest that sails, shoots and sinks |
+| `SimulatedFriend.cs` | A guest that sails, shoots and sinks, and helps in a campaign |
 
 The messages are described in [Network messages](protocol.md).
 
@@ -167,9 +171,11 @@ such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key 
 | `Multiplayer.cs` | Hosting, joining, and what the games tell each other in a mission |
 | `MainMenu.cs` | Copies the Single Mission button to make the Multiplayer entry, and draws the pages |
 | `Duels.cs` | Reads the maps and subs from the game's files and starts a mission the way the mission editor does |
-| `RemoteSub.cs` | Takes the enemy sub from the AI and moves it |
+| `RemoteSub.cs` | The sub that stands in for the friend: an enemy in a duel, a comrade in a campaign |
+| `Puppet.cs` | Takes any sub from the AI, moves it as the other game says, and can give it back |
+| `EnemySubs.cs` | The campaign's enemies, and which game commands each |
 | `SharedWeapons.cs` | Reports own weapons, and shows copies of the friend's |
-| `Campaign.cs` | The campaign's progress, choice of enemies and results |
+| `Campaign.cs` | The campaign's progress, its choice of enemies and its next battle |
 | `Difficulty.cs` | Borrows the game's own difficulty setting during a battle |
 | `MatchEnd.cs` | Shows the result for 8 seconds and leaves the battle |
 | `Depths.cs` | Puts published depths in place of the game's, in memory. The figures and sources are in [Diving depths](depths.md). |
@@ -188,20 +194,24 @@ stop the rest. The table is in `ProbePlugin.cs`.
 
 | Game function | Hook | Why |
 |---|---|---|
-| `LevelLoadManager.LoadLevel` | after | A mission is loaded: set the crush depths and take over the enemy sub |
-| `VesselMovement.MoveVessel`, `TranslateShipForward` | instead | The friend's sub is moved by us |
+| `LevelLoadManager.LoadLevel` | after | A mission is loaded: set the crush depths and take over the friend's sub and the enemies |
+| `VesselMovement.MoveVessel`, `TranslateShipForward` | instead | The friend's sub, and enemies the friend's game commands, are moved by us |
 | `PlayerFunctions.SetTimeCompression` | instead | Time compression cannot be switched on in a shared mission |
-| `Enemy_Torpedo.FireTorpedo` | instead | The game must not fire for the friend's sub |
-| `Compartment.OnTriggerEnter` | instead | Our torpedoes pass through the friend's sub, and hits on us are noted |
+| `Enemy_Torpedo.FireTorpedo` | instead | The game must not fire for subs that the other game moves |
+| `Enemy_Missile.LaunchMissile` | instead | The same for missiles |
+| `Torpedo.SetTorpedoTargetsList` | after | In a campaign, our torpedoes do not go after the friend |
+| `Compartment.OnTriggerEnter` | instead | Torpedoes pass through subs that the other game moves, a comrade's torpedo does not hurt us, and hits by copies are noted |
 | `Compartment.SinkShip` | after | Log |
 | `Torpedo.FixedUpdate`, `TranslateTorpedoForward` | instead | Copies of the friend's torpedoes follow their owner |
 | `SensorManager.InitialiseOceanCharacteristics` | before and after | Both games roll the same sonar conditions in a lobby duel |
 | `SensorManager.AddNoiseMakerToArray` | after | Report our noisemakers and knuckles |
 | `PlayerFunctions.PlayerMessage` | before | Log |
 
-"Instead" hooks only act on the friend's sub or weapons, or while a friend is there. Otherwise the game's own function runs.
+"Instead" hooks only act on subs and weapons that the other game steers, or while a friend is there. Otherwise the game's own function runs.
 
 ## A match from start to end
+
+This is a duel. [The campaign](#the-campaign) differs from step 4 on.
 
 1. **Host.** `Multiplayer.Host` makes a random secret, listens on TCP port 27541 (or a free one), asks the router to open it, and opens a Steam lobby.
 2. **Join.** A `Session` on each side goes through the [joining steps](protocol.md#joining). `HostedSession.Guest` is then the friend.
@@ -215,15 +225,25 @@ stop the rest. The table is in `ProbePlugin.cs`.
 
 ## The campaign
 
-It is for one player so far, and nothing about it goes over the network. A battle's mission number is -1, "cannot be shared".
+The host's game keeps the campaign. Alone, nothing about it goes over the network, and a battle's mission number is -1, "cannot be shared".
 
-- **Same seed, same battles.** `BattlePlan.For` works out the map, conditions and enemies from `CampaignSettings` and the battle's number alone, so a lost battle comes back the same.
+- **Same seed, same battles.** `CampaignSettings.NextBattle` works out the map, conditions and enemies from the settings and the number of battles won, so a lost battle comes back the same.
 - **Enemies.** The chosen subs are sorted from loud to quiet. Half of them can appear in a battle. Difficulty, and to a smaller part progress, moves that half towards the quiet end.
 - **Start.** `Duels.Start` builds the mission, as for a lobby duel, with one group for each enemy.
-- **Result.** `Campaign.Update` watches the battle and hands the result to `MatchEnd`. A win raises `Cleared` and is saved at once.
+- **Result.** `Multiplayer.Judge` watches the battle and hands the result to `MatchEnd`. A win raises `Cleared` and is saved at once.
 - **Difficulty.** The plain game and DotMod keep the setting in different places, so `Difficulty` finds both by name. The player's own setting is put back after the battle.
 - **Progress** is one line in `BepInEx/config/theskierslayer.cwmultiplayer.probe.cfg`: the packed settings as hexadecimal, and the name of the player's sub. The
   file can be edited by anyone, so it is checked like a message. If `CampaignSettings.Pack` changes, raise its `Format`. Older saves are then dropped.
+
+With a friend:
+
+- **The host sends the finished battle** in the lobby, enemies included, so the guest's game does not work anything out.
+- **The friend's sub** is one more vessel at the end of the enemy list. `RemoteSub.TakeComrade` moves it to another side, so that it is no enemy.
+- **Each enemy has one commander.** The game's AI can only hunt the player of its own game. So each enemy runs on the AI of one of the two games, and is a `Puppet` in the
+  other. That game also works out its damage. `EnemySubs.Divide` runs on the host: it splits them evenly at first, and later moves an undamaged enemy to the player who is
+  much closer, at most every 30 seconds.
+- **If a player sinks or leaves,** the other game takes command of every enemy that is left. If the guest wins after the host has sunk, it sends `BattleWon`, and the host counts the battle.
+- **The simulated friend** never commands an enemy.
 
 ## Working with DotMod
 
@@ -246,7 +266,7 @@ Each of these has already gone wrong once, or is easy to get wrong.
 - **`Environment` is also a class of the game.** Write `System.Environment`.
 - **The menu is rebuilt after every mission.** `MainMenu.Update` checks for a new one every frame.
 - **Loading a mission freezes the game.** Limits on time and message rate must allow for it, which is why a silent player gets 90 seconds.
-- **Everything received is untrusted**, also after joining. Check numbers when reading the message, and check list positions again before using them on the game's lists.
+- **Everything received is untrusted**, also after joining. The [security audit](security-audit.md) lists the risks that were found. Check numbers when reading the message, and check list positions again before using them on the game's lists.
 - **Keep what you send within the limits too.** `RemoteSub.Read` clamps its values, because one odd value would end the session.
 
 ## Common changes
@@ -272,7 +292,7 @@ Each of these has already gone wrong once, or is easy to get wrong.
 
 **Add a lobby setting**
 
-1. Add it to `DuelSettings`, including `Same` and `Size`, and to `LobbyState.Pack` and `Unpack`.
+1. Add it to `BattleSettings`: the field, `Size`, `Pack` and `Unpack`.
 2. Check it in `Duels.IsKnown`, use it in `Duels.Compose`, and draw it in `MainMenu.DrawDuel`.
 3. Raise `Wire.Version`.
 
@@ -302,9 +322,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 ## Not finished
 
 - **Missiles** are not shared.
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, and the campaign.
-- **Playing the campaign together** is being built. It gets its own section here when it is in.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, and the campaign, alone or together.
 - **Installer.** Players still extract a zip by hand.
-- **Many weapons at once.** Only the first 12 torpedoes and decoys a player has in the water are shared.
+- **Many weapons at once.** Only the first 16 torpedoes and decoys that each game steers are shared.
 
 The order of work is in the [plan](plan.md#steps).

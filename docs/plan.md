@@ -84,7 +84,8 @@ Applies to the mod's network code. `tests/run.sh` checks each item against conne
 8. Random-garbage (fuzz) testing of the message readers.
 9. Router answers are size limited, and only the device that answered on the home network is contacted.
 
-Messages are authenticated, not encrypted: someone on the network path could read sub positions but not change them.
+After joining, messages are encrypted and authenticated: someone on the network path can neither read nor change them. Names and the
+fingerprints of the game files, sent while joining, are readable.
 
 Known limit: each game must know where the other sub is in order to run its sonar. A player with a modified client could read that position. This is suited to playing with people you trust, not to ranked play.
 

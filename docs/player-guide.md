@@ -1,7 +1,7 @@
 # Player guide
 
-This guide covers test version 0.10.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
-Alone, you can play a [custom campaign](#custom-campaign) against computer subs, or [test the multiplayer part](#test-alone) with a simulated friend.
+This guide covers test version 0.11.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
 - [Install](#install)
@@ -84,7 +84,8 @@ something differs, the message says what. Some mod versions can connect but beha
 
 ## Set up the duel in the lobby
 
-The lobby opens as soon as you are connected.
+The lobby opens as soon as you are connected. At the top, the host chooses what to **Play**: a duel against each other, or a
+[campaign on one side](#with-a-friend).
 
 | Setting | Who picks it | Choices |
 |---|---|---|
@@ -100,14 +101,16 @@ The lobby opens as soon as you are connected.
 
 You can also start a normal mission from the game's menu. Both of you must pick the same single mission or training mission, and it
 needs an enemy submarine, which becomes your friend's sub. The weather and sonar layer can then differ between the two games.
-Campaigns cannot be shared yet, neither the game's own nor the mod's.
+The game's own campaign cannot be shared.
 
 ## During the fight
+
+This is about a duel. In a campaign, see [With a friend](#with-a-friend).
 
 Your friend's sub takes the place of the enemy submarine, moved by their game instead of the computer.
 
 **Shared:** the subs' movement, noise and damage, torpedoes, decoys, noisemakers, knuckles and active sonar.
-**Not shared:** missiles, so leave them out of the duel.
+**Not shared:** missiles, so do not use them.
 
 - A hit counts in the game of the player who was hit. Your torpedo passes through your friend's sub on your screen until their
   game reports the hit, and then you see "Your torpedo hit ...".
@@ -126,7 +129,10 @@ you are both connected. This is new in 0.8.0 and has not been tried in the real 
 
 ## Custom campaign
 
-A row of battles against submarines that the computer commands, for one player. It is new in 0.10.0 and has not been tried in the real game yet.
+A row of battles against submarines that the computer commands, alone or with a friend on your side. It is new and has not been tried in the real
+game yet.
+
+### Alone
 
 1. Open **Multiplayer** and press **Custom campaign**. The button is not there while you host or join, so leave the session first.
 2. Choose what the campaign is made of:
@@ -152,13 +158,28 @@ differ from battle to battle. The mod uses the game's own difficulty setting dur
 Your progress is saved, so you can quit the game and press **Continue your campaign** another day. There is one campaign at a time. To change its settings,
 give it up and make a new one.
 
+### With a friend
+
+1. Host a session, let your friend join, and set **Play** to **Campaign on one side**.
+2. Make a campaign or go on with your own. It is always the host's campaign, and the host keeps the progress.
+3. Your friend picks a sub and presses **Ready**. Then press **Start game**.
+
+You start about 600 yards apart. A line on the screen shows how many enemies are left, and your friend's bearing, distance and damage.
+
+- Your torpedoes do not go after your friend, and your friend's cannot hurt you.
+- Each enemy hunts one of you, and can turn to the other.
+- If one of you is sunk or leaves the battle, the other fights on alone. If they then sink every enemy, the battle still counts as won.
+- If your friend leaves the session, you also fight on alone.
+
+To try this without a friend, use the [simulated friend](#test-alone). It stays close to you and fires at the enemies, but no enemy hunts it.
+
 ## Test alone
 
 1. Host a session.
 2. Press **Test alone with a simulated friend**. The lobby opens. Here you pick the simulated friend's sub too.
 3. Wait about two seconds for it to be ready, then press **Start game**.
 
-What the simulated friend does:
+What the simulated friend does in a duel:
 
 - It appears about 3,000 yards off your right side, at your depth, and circles slowly at 8 to 16 knots.
 - It fires a torpedo after about 45 seconds, and again from time to time, one at a time.
@@ -251,10 +272,11 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 | Problem | What to try |
 |---|---|
 | **Start game** stays off | The guest must press **Ready** and keep the lobby open. |
-| "Your game does not have the map the host picked." | Pick another map, and check that you both have the same DotMod. |
+| "Your game does not have the map ..." | Pick another map, and check that you both have the same DotMod. |
 | "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
 | "... is in a different mission." | Both of you must start the same mission. |
 | "Campaign battles cannot be shared." | Use the lobby or a single mission. |
+| "The session was closed because of an error. ..." | Host again, and send the log. |
 | "The battle could not be started." | Send the log, which says why. |
 
 When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name.
@@ -262,7 +284,7 @@ The mod does not write the join code or Steam IDs to it.
 
 ## Known limits
 
-- Two players only, one against the other.
+- Two players only.
 - Missiles, surface ships and aircraft are not shared.
 - These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
@@ -270,13 +292,12 @@ The mod does not write the join code or Steam IDs to it.
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.
 - Only Windows has been tried.
 
-Being built now, and not in this version: playing the campaign together with a friend.
-
 ## Privacy and safety
 
 - **Only give the join code to the person you play with.** It holds your network address and the session's secret. Anyone who has it can
   try to take the second place while you are hosting.
-- Messages between the games cannot be forged or changed on the way, but they are not encrypted. With a join code, someone on the
-  network path could read them.
-- Each game has to know where the other sub is. A friend with an altered game could see you when they should not, so play with
-  people you trust.
+- What the games send each other during play is encrypted and cannot be changed on the way. Your player name and a fingerprint of your game files are sent
+  readably while joining.
+- Each game has to know where the other sub is. A friend with an altered game could cheat, so play with people you trust.
+- With a Steam invite, only the people you invite can join.
+- The [security audit](security-audit.md) lists what was checked and what the limits are.
