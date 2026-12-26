@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.13.1. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.14.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -87,6 +87,7 @@ This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or 
 real connections on this PC and a clock they set themselves. The network tests cover:
 
 - join codes, joining, every reason for refusal, and the lobby's rules
+- the guest's suggestions and the markers on the map
 - the simulated friend, as an opponent and as a comrade
 - the campaign's settings and battles, and the reports about enemies
 - encryption
@@ -147,6 +148,7 @@ MultiplayerPlugin ── starts everything, calls it each frame
      ├─ RemoteSub                  the friend's sub ── Puppet (a sub that the other game moves)
      ├─ EnemySubs                  the campaign's enemies ── Puppet
      ├─ SharedWeapons              torpedoes, decoys, noisemakers
+     ├─ MapMarkers                 the players' markers on the tactical map
      ├─ Campaign                   the campaign and its progress
      ├─ Difficulty                 the game's difficulty during a battle
      ├─ MatchEnd                   result on screen, back to the lobby
@@ -160,8 +162,8 @@ MultiplayerPlugin ── starts everything, calls it each frame
 | `Wire.cs` | Message building blocks, identity, `SubState`, and `Channel`, which encrypts, signs and checks messages |
 | `TcpLink.cs` | `ILink`, the interface of a connection, and the direct TCP one. It never blocks and uses fixed memory. |
 | `Session.cs` | `Session` is the talk with one player. `HostedSession` listens and keeps one guest. `LimitedReports` keeps strangers from filling the log. |
-| `Lobby.cs` | `BattleSettings` (a duel or a campaign battle), `LobbyState`, and the rule that both must agree on the same battle |
-| `Combat.cs` | `WeaponState`, `CombatEvent`, `EnemyState` and `EnemyReport` |
+| `Lobby.cs` | `BattleSettings` (a duel or a campaign battle), `LobbyState`, `Suggestion`, and the rule that both must agree on the same battle |
+| `Combat.cs` | `WeaponState`, `CombatEvent` (map markers too), `EnemyState` and `EnemyReport` |
 | `Campaign.cs` | `CampaignSettings`, which also works out each battle |
 | `JoinCode.cs` | Address, port and secret as one text |
 | `PortOpener.cs` | Asks the router for a port by UPnP, on its own thread |
@@ -185,6 +187,7 @@ such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key 
 | `Puppet.cs` | Takes any sub from the AI, moves it as the other game says, and can give it back |
 | `EnemySubs.cs` | The campaign's enemies, and which game commands each |
 | `SharedWeapons.cs` | Reports own weapons, and shows copies of the friend's |
+| `MapMarkers.cs` | Places and draws the markers of a shared campaign battle, and shows the friend's newest one as text |
 | `Campaign.cs` | The campaign's progress, its choice of enemies and its next battle |
 | `Difficulty.cs` | Borrows the game's own difficulty setting during a battle |
 | `MatchEnd.cs` | Shows the result for 8 seconds and leaves the battle |
@@ -225,7 +228,8 @@ This is a duel. [The campaign](#the-campaign) differs from step 4 on.
 
 1. **Host.** `Multiplayer.Host` makes a random secret, listens on TCP port 27541 (or a free one), asks the router to open it, and opens a Steam lobby.
 2. **Join.** A `Session` on each side goes through the [joining steps](protocol.md#joining). `HostedSession.Guest` is then the friend.
-3. **Lobby.** `Lobby.Update` runs every frame and sends changes. When the host starts, both games call `Duels.Start` with the same settings.
+3. **Lobby.** `Lobby.Update` runs every frame and sends changes. The guest can send a `Suggestion`, and only
+   `Multiplayer.Answer` on the host's side puts it into the battle. When the host starts, both games call `Duels.Start` with the same settings.
 4. **Mission loaded.** `Multiplayer.MissionLoaded` takes the enemy sub. The guest swaps places with it, because both games put
    their player at the same spot.
 5. **Fight.** Ten times a second, each game sends its sub and weapons. Damage follows every two seconds. Between positions, the other game keeps the sub and
@@ -256,7 +260,10 @@ With a friend:
   other. That game also works out its damage. `EnemySubs.Divide` runs on the host: it splits them evenly at first, and later moves an undamaged enemy to the player who is
   much closer, at most every 30 seconds.
 - **If a player sinks or leaves,** the other game takes command of every enemy that is left. If the guest wins after the host has sunk, it sends `BattleWon`, and the host counts the battle.
-- **The simulated friend** never commands an enemy.
+- **An accepted suggestion** goes to `Campaign.Change`, which replaces the map and conditions of the next battle only. It is kept in memory and not saved.
+- **Map markers** name an enemy by its place in the battle's list, because each game numbers its sonar contacts in its own order. `Multiplayer.SharesMap` says
+  when they work: both players must be in the same battle.
+- **The simulated friend** never commands an enemy. It marks the enemy that it fires at.
 
 ## Working with DotMod
 
@@ -353,7 +360,7 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 
 ## Not finished
 
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, and missiles.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, suggestions, map markers, and missiles.
 - **The installer** has updated an older version on Windows. Installing DotMod and removing have only run in the tests, with Mono on Linux.
 - **Many weapons at once.** Each game shares at most 16 weapons at a time. A further one waits until another has ended.
 

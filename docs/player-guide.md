@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.13.1. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.14.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -110,9 +110,21 @@ The rest of this part is about the duel.
 | Your sub | Each player | Submarines the game offers both to the player and as an opponent |
 
 1. The host sets up the duel, and each player picks a sub.
-2. The guest presses **Ready**. If the host changes the map or conditions after that, the guest has to press it again.
+2. The guest presses **Ready**. If the host changes the map or conditions after that, the guest has to press it again. The same goes for a guest who picks another sub.
 3. The host presses **Start game**. It only works while the guest is ready and still has the lobby open.
 4. Both games load the same mission. Continue from the briefing as usual.
+
+### Suggest something else
+
+The guest cannot change the map or conditions, but can suggest others, for a duel or for the next campaign battle:
+
+1. Once the host has set up a battle, the guest presses **Suggest another map or conditions**.
+2. The guest picks the map, time, weather, sea and sonar layer, and presses **Send suggestion**.
+3. The host sees the suggestion and presses **Use this** or **No, thanks**. Nothing changes until then, and the guest is told the answer.
+
+In a campaign, an accepted suggestion only changes the next battle, and it is forgotten when the host closes the game.
+
+### Start from the game's menu instead
 
 You can also start a normal mission from the game's menu. Both of you must pick the same single mission or training mission, and it
 needs an enemy submarine, which becomes your friend's sub. The weather and sonar layer can then differ between the two games.
@@ -177,7 +189,7 @@ give it up and make a new one.
 
 1. Host a session, let your friend join, and set **Play** to **Campaign: both against the computer**.
 2. Make a campaign or go on with your own. It is always the host's campaign, and the host keeps the progress.
-3. Your friend picks a sub and presses **Ready**. Then press **Start game**.
+3. Your friend picks a sub and presses **Ready**. They can also [suggest another map or conditions](#suggest-something-else). Then press **Start game**.
 
 You start about 600 yards apart. A line on the screen shows how many enemies are left, and your friend's bearing, distance and damage.
 
@@ -187,7 +199,21 @@ You start about 600 yards apart. A line on the screen shows how many enemies are
 - If one of you is sunk or leaves the battle, the other fights on alone. If they then sink every enemy, the battle still counts as won.
 - If your friend leaves the session, you also fight on alone.
 
-To try this without a friend, use the [simulated friend](#test-alone). It stays close to you and fires at the enemies, but no enemy hunts it. You cannot hit it here either, so choose
+#### Mark the map for your friend
+
+While you both fight the same battle, you can put markers on each other's tactical map. Point at a place on the map and press:
+
+| Keys | Marker |
+|---|---|
+| Ctrl+1 | Go here |
+| Ctrl+2 | Attack this. It jumps to an enemy contact close to the pointer. |
+| Ctrl+3 | Watch out |
+
+- A marker stays on both maps for 3 minutes. You each have one of every kind, so a new one replaces your last one of that kind.
+- Your friend also sees a line of text for 20 seconds with the bearing and distance from their sub. If you marked an enemy that their sonar has
+  found, the line gives their own name for that contact, because each game names its contacts itself.
+
+To try the campaign without a friend, use the [simulated friend](#test-alone). It stays close to you, fires at the enemies and marks its target on your map, but no enemy hunts it. You cannot hit it here either, so choose
 the duel to practice shooting at it.
 
 ## Test alone
@@ -195,6 +221,8 @@ the duel to practice shooting at it.
 1. Host a session.
 2. Press **Test alone with a simulated friend**. The lobby opens. Here you pick the simulated friend's sub too.
 3. Wait about two seconds for it to be ready, then press **Start game**.
+
+In the lobby, it suggests another time of day once, so you can try answering a suggestion.
 
 What the simulated friend does in a duel:
 
@@ -299,7 +327,7 @@ version, install the dev version with the same number over it, and make the prob
 | Problem | What to try |
 |---|---|
 | Your weapons do not hit your friend, or the simulated friend | You are in a campaign, where you are on the same side. Choose the duel in the lobby to fight each other. |
-| **Start game** stays off | The guest must press **Ready** and keep the lobby open. |
+| **Start game** stays off | The guest must press **Ready** and keep the lobby open. They have to press it again after any change to the battle or to their own sub. |
 | "Your game does not have the map ..." | Pick another map, and check that you both have the same DotMod. |
 | "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
 | "... is in a different mission." | Both of you must start the same mission. |
@@ -314,7 +342,7 @@ The mod does not write the join code or Steam IDs to it.
 
 - Two players only.
 - Surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, missiles between players, a second real player, joining by code from another PC, and opening a router port. The
+- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, suggestions in the lobby, map markers, missiles between players, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.

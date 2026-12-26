@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 8, used since mod version 0.13.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 9, used since mod version 0.14.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
@@ -98,10 +98,13 @@ The messages of [joining](#joining) are signed but not encrypted, so names and t
 | `Start` | 19 | Host only, when the host starts the battle | Nothing. It means the battle in the last `Lobby` message. |
 | `Enemies` | 20 | Every 0.2 s in a shared campaign battle | See below |
 | `BattleWon` | 21 | Guest only, when every enemy of a shared campaign battle is sunk | Number of the battle (1 byte) |
+| `Suggestion` | 22 | Guest only, when its player suggests another map or conditions | See below |
+| `Answer` | 23 | Host only, when its player answers the suggestion | Whether it was accepted (1 byte, 0 or 1) |
+| `Marker` | 24 | When the sender marks the map in a shared campaign battle | See below |
 
 Mission numbers are 1000 plus the number of a single mission, 2000 plus that of a training mission, 3000 plus the map of a lobby duel, or
 5000 plus the number of a shared campaign battle.
-`State`, `Weapons`, `Enemies` and the three combat events are ignored while the sender has not announced a mission.
+`State`, `Weapons`, `Enemies` and the four combat events (`WeaponGone`, `Countermeasure`, `Damage` and `Marker`) are ignored while the sender has not announced a mission.
 
 ### State, 34 bytes
 
@@ -164,6 +167,25 @@ Then for each enemy:
 
 The guest sends the host's battle (bytes 0 to 21) back, to show what it is ready for. The host can only start when the two are equal. The guest's
 game loads the battle only if its player is ready for exactly that one.
+
+### Suggestion, 6 bytes
+
+| Bytes | Field |
+|---|---|
+| 0-1 | Map, as in `Lobby`, but never 0 |
+| 2, 3, 4, 5 | Place of the time, weather, sea and sonar layer in their lists |
+
+The host's player only sees a suggestion whose map and places the host's game knows. A new suggestion replaces the last one, and an open one is dropped when
+the battle starts. The suggestion itself changes nothing: if the host accepts, the new battle arrives in a `Lobby` message as usual. An `Answer` without an
+open suggestion is ignored.
+
+### Marker, 10 bytes
+
+| Bytes | Field | Allowed |
+|---|---|---|
+| 0 | Meaning: 0 go here, 1 attack this, 2 watch out | 0 to 2 |
+| 1 | Place of the marked enemy in the battle's list, counted from 1, or 0 for none | 0 to 8 |
+| 2-9 | x, z | -5000 to 5000 |
 
 ## Limits
 
