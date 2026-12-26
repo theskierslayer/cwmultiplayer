@@ -182,7 +182,9 @@ namespace CWMultiplayer.Probe
                 + " z=" + v.transform.position.z.ToString("0.00")
                 + " depth=" + depth.ToString("0") + "ft"
                 + " hdg=" + v.transform.eulerAngles.y.ToString("0")
-                + " kts=" + (v.vesselmovement.shipSpeed.z * 10f).ToString("0.0");
+                + " kts=" + (v.vesselmovement.shipSpeed.z * 10f).ToString("0.0")
+                + " damage=" + (100f * v.damagesystem.shipCurrentDamagePoints
+                    / Mathf.Max(1f, v.damagesystem.shipTotalDamagePoints)).ToString("0") + "%";
         }
 
         private static Vector3 Position(SubState state)

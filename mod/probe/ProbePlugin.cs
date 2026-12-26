@@ -12,7 +12,7 @@ namespace CWMultiplayer.Probe
     /// Early test version: two players can meet in a session and fight in the same mission. Each still
     /// rolls its own weather and sonar conditions, and sees the friend as the mission's enemy sub class.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.5.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.5.1")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -82,10 +82,12 @@ namespace CWMultiplayer.Probe
             if (Time.realtimeSinceStartup >= nextLog)
             {
                 nextLog = Time.realtimeSinceStartup + LogSeconds;
-                if (Match.Friend != null && RemoteSub.Vessel != null && RemoteSub.Player != null)
+                if (Match.Friend != null && RemoteSub.Body != null && RemoteSub.Player != null)
                 {
+                    string sunkBy = UIFunctions.globaluifunctions.playerfunctions.playerSunkBy;
                     Log.LogInfo("you " + RemoteSub.Describe(RemoteSub.Player)
-                        + " | friend " + RemoteSub.Describe(RemoteSub.Vessel));
+                        + (string.IsNullOrEmpty(sunkBy) ? string.Empty : " sunk by " + sunkBy)
+                        + " | friend " + RemoteSub.Describe(RemoteSub.Body));
                 }
             }
         }
@@ -102,6 +104,8 @@ namespace CWMultiplayer.Probe
     /// </summary>
     public static class Hooks
     {
+        private static string lastMessage;
+
         private static readonly string[][] Table =
         {
             // type, method, hook, kind
@@ -114,6 +118,7 @@ namespace CWMultiplayer.Probe
             new[] { "Compartment", "OnTriggerEnter", "DecideHit", "prefix" },
             new[] { "Torpedo", "FixedUpdate", "StepCopy", "prefix" },
             new[] { "Torpedo", "TranslateTorpedoForward", "SkipForCopy", "prefix" },
+            new[] { "PlayerFunctions", "PlayerMessage", "GameMessage", "prefix" },
             new[] { "SensorManager", "AddNoiseMakerToArray", "CountermeasureMade", "postfix" },
         };
 
@@ -211,6 +216,16 @@ namespace CWMultiplayer.Probe
         private static void CountermeasureMade(Noisemaker objectToAdd)
         {
             ProbePlugin.Match.CountermeasureMade(objectToAdd);
+        }
+
+        /// <summary>Copies the game's own message log, which has the torpedo warnings, into ours.</summary>
+        private static void GameMessage(string message)
+        {
+            if (message != lastMessage)
+            {
+                lastMessage = message;
+                ProbePlugin.Log.LogInfo("game message: " + message);
+            }
         }
 
         private static void VesselSunk(Vessel vesselToSink)

@@ -35,6 +35,7 @@ namespace CWMultiplayer.Probe
             public float Received;
             public float NextPing;
             public bool Struck;
+            public bool Homed;
         }
 
         private static readonly List<Mine> Own = new List<Mine>();
@@ -69,6 +70,7 @@ namespace CWMultiplayer.Probe
                 {
                     mine = new Mine { Id = nextId++, Weapon = weapon };
                     Own.Add(mine);
+                    Note("you fired", weapon, mine.Id);
                 }
                 Vector3 position = weapon.transform.position;
                 Vector3 angles = weapon.transform.eulerAngles;
@@ -126,6 +128,12 @@ namespace CWMultiplayer.Probe
                         continue;
                     }
                     Copies.Add(state.Id, copy);
+                    Note("friend fired", copy.Weapon, state.Id);
+                }
+                if (!copy.Homed && (state.Flags & WeaponFlags.Homing) != 0)
+                {
+                    copy.Homed = true;
+                    Note("friend's weapon is homing on you", copy.Weapon, state.Id);
                 }
                 copy.State = state;
                 copy.Received = now;
@@ -137,6 +145,7 @@ namespace CWMultiplayer.Probe
                 {
                     if (Copies[id].Weapon != null)
                     {
+                        Note("friend's weapon ended in their game", Copies[id].Weapon, id);
                         Copies[id].Weapon.destroyMe = true;
                     }
                     Copies.Remove(id);
@@ -153,6 +162,8 @@ namespace CWMultiplayer.Probe
                 Copy copy = Copies[id];
                 if (copy.Weapon == null || copy.Weapon.destroyMe)
                 {
+                    Note(copy.Struck ? "friend's weapon hit you" : "friend's weapon ended here without a hit",
+                        copy.Weapon, id);
                     ended.Add(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = id, Hit = copy.Struck });
                     Copies.Remove(id);
                     Finished.Add(id);
@@ -248,6 +259,7 @@ namespace CWMultiplayer.Probe
                 placing = false;
             }
             made.tacMapNoisemakerIcon.shipDisplayIcon.color = Sensors.tacticalmap.navyColors[1];
+            ProbePlugin.Log.LogInfo("friend dropped " + (data.isKnuckle ? "a knuckle" : "a noisemaker"));
         }
 
         /// <summary>What the simulated friend should fire: the kind its sub carries, or -1.</summary>
@@ -294,6 +306,14 @@ namespace CWMultiplayer.Probe
                 }
             }
             return null;
+        }
+
+        private static void Note(string what, Torpedo weapon, ushort id)
+        {
+            string name = weapon == null ? "gone" : weapon.databaseweapondata.weaponName + ", "
+                + (Vector3.Distance(weapon.transform.position, RemoteSub.Player.transform.position)
+                    * GameDataManager.yardsScale).ToString("0") + " yards from you";
+            ProbePlugin.Log.LogInfo(what + ": weapon " + id + " (" + name + ")");
         }
 
         private static Copy Place(WeaponState state)
