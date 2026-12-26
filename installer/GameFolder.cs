@@ -137,7 +137,8 @@ namespace CWMultiplayer.Setup
             string part = path + ".cwmp-new";
             try
             {
-                using (Stream file = File.Create(part))
+                File.Delete(part); // Left over, or a link that would send the content to another place.
+                using (Stream file = new FileStream(part, FileMode.CreateNew))
                 {
                     content.CopyTo(file);
                 }
