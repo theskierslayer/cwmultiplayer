@@ -41,6 +41,16 @@ Python is preferred to C++ here because two players sending small messages need 
 
 The window covers: port, match password, mission, start/stop, connected players and a log.
 
+## Steam invites
+
+Likely possible, not tested yet. The game ships no Steam library, so the mod has to bring its own 32-bit one.
+
+- Steam accepts a program when the Steam client is running, the app ID is known and the account owns the game. Starting Cold Waters from Steam meets this ([Steam docs](https://partner.steamgames.com/doc/api/steam_api)).
+- Steam lobbies provide the friend invite window and the "Join game" button ([Steam docs](https://partner.steamgames.com/doc/features/multiplayer/matchmaking)). They would run under Cold Waters' own app ID, 541210, which we do not control.
+- If it works, the host's mod can also pass a friend's traffic through Steam to the server on the host's PC, avoiding router port forwarding.
+- Joining by address and password stays as the fallback, so the mod never depends on Steam alone.
+- Check Valve's terms for shipping `steam_api.dll` before a public release.
+
 ## Security requirements
 
 Applies to the server and to the mod's network code. Each item gets an automated test.
@@ -59,6 +69,6 @@ Known limit: each game must know where the other sub is in order to run its sona
 ## Steps
 
 1. **Feasibility.** Code study done. Remaining: run the probe in the real game.
-2. **Connect two games.** GUI server, secure handshake, and each player sees the other's sub move in the same mission.
+2. **Connect two games.** Steam invite test first, then the GUI server, secure handshake, and each player sees the other's sub move in the same mission.
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.
