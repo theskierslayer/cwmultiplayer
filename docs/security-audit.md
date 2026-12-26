@@ -72,4 +72,6 @@ The mod loads through BepInEx 5.4.23.2. Its 13 program files were compared with 
 - `winhttp.dll`, the 32-bit loader, has no published counterpart there. The text inside it matches Unity Doorstop 4.3.0,
   and it shows no network functions of its own.
 
-So nothing suspicious was found, but the last six were not matched to an official file.
+The audit itself therefore could not match the last six to an official file. The build work then downloaded
+`BepInEx_win_x86_5.4.23.2.zip` from BepInEx's GitHub release and found all files identical, `winhttp.dll` included
+(SHA-256 of the zip: `7dd51193587a86c11a58530aeeb4789b15763cc6cf2c55e71785cef4ef214253`).
