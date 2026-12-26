@@ -1,5 +1,8 @@
 # Cold Waters 1v1: feasibility and plan
 
+This is the record of why the mod is built the way it is. For how it works now, see the [player guide](player-guide.md),
+[developer guide](developer-guide.md) and [network messages](protocol.md).
+
 ## Verdict
 
 1v1 looks feasible, and its biggest unknown is proven. On 2026-12-26 the probe in `mod/probe` ran in the real game

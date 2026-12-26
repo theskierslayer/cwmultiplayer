@@ -1,0 +1,264 @@
+# Developer guide
+
+For anyone who works on the mod's code. It describes version 0.8.0. To play, see the [player guide](player-guide.md).
+
+- [How it works in short](#how-it-works-in-short)
+- [Repository layout](#repository-layout)
+- [Build](#build)
+- [Test](#test)
+- [How the code fits together](#how-the-code-fits-together)
+- [Hooks into the game](#hooks-into-the-game)
+- [A match from start to end](#a-match-from-start-to-end)
+- [Working with DotMod](#working-with-dotmod)
+- [Pitfalls](#pitfalls)
+- [Common changes](#common-changes)
+- [Make a test zip](#make-a-test-zip)
+- [Not finished](#not-finished)
+
+## How it works in short
+
+Cold Waters knows one player sub. The mod keeps that: each player is "the player" in their own game, and the first enemy submarine of
+the mission stands in for the other one. Its AI is switched off, and it follows the positions the other game sends.
+
+The two games never run in step, because the game uses random numbers for launches, homing and hits. So results are sent, not worked out twice:
+
+| Question | Decided by |
+|---|---|
+| Where a sub is | Its player's game |
+| Where a torpedo is and what it chases | The game of the player who fired it |
+| Whether a torpedo hits, and the damage | The game of the player who is hit |
+| Whether a sub sinks | Its player's game |
+| Who may join, the map and the conditions | The host's game |
+
+There is no separate server. The host's game listens, and the guest connects to it directly or through Steam.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `mod/net/` | Connections, messages, lobby rules and the simulated friend. It uses nothing from the game or Unity, so it can be tested alone. |
+| `mod/probe/` | The part that runs inside the game: hooks, menu page, Steam, subs, weapons |
+| `mod/build-probe.sh` | Builds both into `build/CWMultiplayer.Probe.dll` |
+| `tests/` | Tests for `mod/net` |
+| `tools/HookCheck.cs` | Checks the hooks against a copy of the game code, outside the game |
+| `tools/dotmod/` | DotMod installer and remover for Windows |
+| `docs/` | This documentation |
+
+"Probe" is left over from the first feasibility test. It is now the mod itself.
+
+The branch `claude/standalone-server` holds an earlier Python server with its own window. It is on hold, because hosting moved into the game.
+
+## Build
+
+You need:
+
+- **Mono** with `mcs`. On Ubuntu 24.04 this is enough for the tests:
+  `sudo apt-get install mono-mcs mono-runtime libmono-system-core4.0-cil`
+- **Your own copy of the game**, for the folder `ColdWaters_Data/Managed`
+- **BepInEx 5, 32-bit (x86).** Version 5.4.23.2 is the one in the test zip. The build needs its `BepInEx/core` folder.
+
+```sh
+mod/build-probe.sh "<game>/ColdWaters_Data/Managed" "<BepInEx>/core"
+```
+
+Copy `build/CWMultiplayer.Probe.dll` to `BepInEx/plugins/CWMultiplayer/` in the game folder, next to `steam_api.dll`, and restart the game.
+
+The game runs on Unity 5.4 with an old Mono. The build therefore uses C# 6 and the game's own `mscorlib.dll` and `System.dll`, so newer .NET
+functions fail at compile time instead of in the game. Never commit files from the game, BepInEx or Steam. `.gitignore` covers `*.dll` and `*.exe`.
+
+## Test
+
+### Network tests
+
+```sh
+tests/run.sh
+```
+
+This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or `FAILED` for each test and ends with `ALL OK`. The tests use
+real connections on this PC and a clock they set themselves. They cover:
+
+- join codes, joining, every reason for refusal, and the lobby's rules
+- the simulated friend sailing and fighting
+- forged, repeated, oversized, out-of-range and random messages, floods, and silent or stalled players
+- the router code, against a pretend router
+
+They compile `mod/net` with desktop Mono, which has more functions than the game's. Only a build of the mod shows that the code also fits the game.
+
+### Hook check
+
+`tools/HookCheck.cs` attaches every hook to a copy of `Assembly-CSharp.dll` and compiles every method of the mod against it. It finds hooks
+and fields that are missing from a game version. Run it for the plain game and for DotMod, from a folder that holds the built mod, the
+BepInEx core files and that game's `Managed` files. It ends with `ALL OK` or the number that failed.
+
+### In the game
+
+Nothing here can test the game itself, Steam or a real router. After a change to `mod/probe`:
+
+1. Start the game and look for `MOD READY` in `BepInEx/LogOutput.log`.
+2. Play a duel with [the simulated friend](player-guide.md#test-alone).
+3. Read the log. While a friend's sub is in the mission, it records both subs every five seconds: place, depth, heading, speed and damage. It
+   also records every shot, homing, hit, noisemaker and message from the game.
+
+## How the code fits together
+
+```
+ProbePlugin ── starts everything, calls it each frame
+ ├─ Hooks          attaches to the game's functions
+ ├─ MainMenu       the Multiplayer entry and page
+ ├─ DepthAlarm     depth warning, also in single player
+ ├─ SteamFriends   invites and links through Steam ── SteamApi (functions of steam_api.dll)
+ └─ Multiplayer    one session and the mission in it
+     ├─ HostedSession / Session    connection and joining ── TcpLink or SteamLink
+     ├─ PortOpener                 opens the router's port
+     ├─ Lobby                      who agreed to which duel
+     ├─ Duels                      lists of maps and subs, starts the mission
+     ├─ RemoteSub                  the friend's sub
+     ├─ SharedWeapons              torpedoes, decoys, noisemakers
+     ├─ MatchEnd                   result on screen, back to the lobby
+     └─ SimulatedFriend            pretend guest for testing alone
+```
+
+### `mod/net`
+
+| File | Job |
+|---|---|
+| `Wire.cs` | Message building blocks, identity, `SubState`, and `Channel`, which signs and checks messages |
+| `TcpLink.cs` | `ILink`, the interface of a connection, and the direct TCP one. It never blocks and uses fixed memory. |
+| `Session.cs` | `Session` is the talk with one player. `HostedSession` listens and keeps one guest. |
+| `Lobby.cs` | `DuelSettings`, `LobbyState` and the rule that both must agree on the same duel |
+| `Combat.cs` | `WeaponState` and `CombatEvent` |
+| `JoinCode.cs` | Address, port and secret as one text |
+| `PortOpener.cs` | Asks the router for a port by UPnP, on its own thread |
+| `GameFiles.cs` | One hash over the data files that change a fight |
+| `SimulatedFriend.cs` | A guest that sails, shoots and sinks |
+
+The messages are described in [Network messages](protocol.md).
+
+`GameFiles` counts the `.txt` files in `StreamingAssets` whose own name, or whose folder's name, starts with one of the words in its `Relevant` list,
+such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key bindings may differ. Line endings are ignored.
+
+### `mod/probe`
+
+| File | Job |
+|---|---|
+| `ProbePlugin.cs` | The BepInEx plugin, with the version number, the message line, the log and the hook table |
+| `Multiplayer.cs` | Hosting, joining, and what the games tell each other in a mission |
+| `MainMenu.cs` | Copies the Single Mission button to make the Multiplayer entry, and draws the pages |
+| `Duels.cs` | Reads the maps and subs from the game's files and starts a mission the way the mission editor does |
+| `RemoteSub.cs` | Takes the enemy sub from the AI and moves it |
+| `SharedWeapons.cs` | Reports own weapons, and shows copies of the friend's |
+| `MatchEnd.cs` | Shows the result for 8 seconds and leaves the battle |
+| `DepthAlarm.cs` | Depth warning and its sound |
+| `SteamFriends.cs`, `SteamApi.cs` | Steam lobby, invites and P2P packets, using our own `steam_api.dll` |
+
+### Timing
+
+`Update` runs every frame and does all network work on the game's main thread, without blocking. `FixedUpdate` moves the friend's sub together
+with the game's own movement. Only two things run on other threads: hashing the game files at start, and talking to the router.
+
+## Hooks into the game
+
+The mod changes no game files. It attaches to the game's functions with Harmony while the game runs, by name and one at a time, so one miss does not
+stop the rest. The table is in `ProbePlugin.cs`.
+
+| Game function | Hook | Why |
+|---|---|---|
+| `LevelLoadManager.LoadLevel` | after | A mission is loaded: take over the enemy sub |
+| `VesselMovement.MoveVessel`, `TranslateShipForward` | instead | The friend's sub is moved by us |
+| `PlayerFunctions.SetTimeCompression` | instead | Time compression cannot be switched on in a shared mission |
+| `Enemy_Torpedo.FireTorpedo` | instead | The game must not fire for the friend's sub |
+| `Compartment.OnTriggerEnter` | instead | Our torpedoes pass through the friend's sub, and hits on us are noted |
+| `Compartment.SinkShip` | after | Log |
+| `Torpedo.FixedUpdate`, `TranslateTorpedoForward` | instead | Copies of the friend's torpedoes follow their owner |
+| `SensorManager.InitialiseOceanCharacteristics` | before and after | Both games roll the same sonar conditions in a lobby duel |
+| `SensorManager.AddNoiseMakerToArray` | after | Report our noisemakers and knuckles |
+| `PlayerFunctions.PlayerMessage` | before | Log |
+
+"Instead" hooks only act on the friend's sub or weapons, or while a friend is there. Otherwise the game's own function runs.
+
+## A match from start to end
+
+1. **Host.** `Multiplayer.Host` makes a random secret, listens on TCP port 27541 (or a free one), asks the router to open it, and opens a Steam lobby.
+2. **Join.** A `Session` on each side goes through the [joining steps](protocol.md#joining). `HostedSession.Guest` is then the friend.
+3. **Lobby.** `Lobby.Update` runs every frame and sends changes. When the host starts, both games call `Duels.Start` with the same settings.
+4. **Mission loaded.** `Multiplayer.MissionLoaded` takes the enemy sub. The guest swaps places with it, because both games put
+   their player at the same spot.
+5. **Fight.** Ten times a second, each game sends its sub and weapons. Damage follows every two seconds. Between positions, the other game keeps the sub and
+   its weapons moving for a moment and then smooths out the difference.
+6. **A torpedo hits.** The copy in the target's game hits with the game's own damage code. That game sends `WeaponGone`, and the owner's game removes the real torpedo.
+7. **End.** `MatchEnd` shows the first result, leaves the battle and loads the menu. The menu opens the lobby again, since the session goes on.
+
+## Working with DotMod
+
+DotMod replaces `Assembly-CSharp.dll`, so the mod must not replace it too, and must fit both versions of the code.
+
+- Build against either one, but run the hook check against both.
+- Where they differ, look things up by name while the game runs. `SharedWeapons.ModelOf` does so for `weaponObject`, a field in the plain game and a property in DotMod.
+- Hooks are found by name only, because `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod.
+- DotMod keeps single missions in `missions/single/`. `Duels.LoadMaps` handles both.
+- `tools/dotmod/dotmod.ps1` is tied to one commit of DotMod by its file count and the hash of its code file. To move to a newer DotMod, check that version
+  first, then change `$Commit`, `$FileCount` and `$DotModHash` together.
+
+## Pitfalls
+
+Each of these has already gone wrong once, or is easy to get wrong.
+
+- **No Unity audio in `Awake`.** The plugin wakes on Unity's loading thread, and making a sound there stopped the game from starting. `DepthAlarm` makes its sound on first use.
+- **`DllImport("steam_api")` does not find our file** in the game's old Mono. `SteamApi` looks up each function in the loaded library instead.
+- **.NET's web classes do not work** in the game, because `Mono.Security.dll` is missing. `PortOpener` uses a plain socket.
+- **`Environment` is also a class of the game.** Write `System.Environment`.
+- **The menu is rebuilt after every mission.** `MainMenu.Update` checks for a new one every frame.
+- **Loading a mission freezes the game.** Limits on time and message rate must allow for it, which is why a silent player gets 90 seconds.
+- **Everything received is untrusted**, also after joining. Check numbers when reading the message, and check list positions again before using them on the game's lists.
+- **Keep what you send within the limits too.** `RemoteSub.Read` clamps its values, because one odd value would end the session.
+
+## Common changes
+
+**Share something new between the games**
+
+1. Decide which game decides it. See [the table above](#how-it-works-in-short).
+2. Add the message as described in [Changing the format](protocol.md#changing-the-format).
+3. Send it from `Multiplayer.SendOwn` or a hook, and handle it in `Multiplayer.Receive` or `Handle`.
+4. Teach `SimulatedFriend` about it, so it can be tried alone.
+
+**Add a hook**
+
+1. Add a row to `Hooks.Table`, and a private static method with that name.
+2. Return `true` from a prefix to let the game's own function run.
+3. Run the hook check for the plain game and for DotMod.
+
+**Add a lobby setting**
+
+1. Add it to `DuelSettings`, including `Same` and `Size`, and to `LobbyState.Pack` and `Unpack`.
+2. Check it in `Duels.IsKnown`, use it in `Duels.Compose`, and draw it in `MainMenu.DrawDuel`.
+3. Raise `Wire.Version`.
+
+## Make a test zip
+
+The zip has the game folder's layout, so players extract it straight into the game folder:
+
+| File | From |
+|---|---|
+| `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `BepInEx/core/` | BepInEx 5.4.23.2, x86 |
+| `BepInEx/config/BepInEx.cfg` | Ours. It starts BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. |
+| `BepInEx/plugins/CWMultiplayer/CWMultiplayer.Probe.dll` | The build |
+| `BepInEx/plugins/CWMultiplayer/steam_api.dll` | Valve's Steamworks SDK 1.57, 32-bit |
+| `CWMultiplayer-README.txt` | Short instructions for players |
+
+Before you make one:
+
+1. Raise the version in the `BepInPlugin` line of `ProbePlugin.cs`, and in the README text.
+2. Raise `Wire.Version` if the new version cannot play with the last one. The games compare only this number, not the mod version.
+3. Run the network tests, the hook check for both game versions, and a duel in the game.
+
+Before a public release, check Valve's terms for passing on `steam_api.dll`, and include the BepInEx license.
+
+## Not finished
+
+- **Missiles** are not shared.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, and the match ending.
+- **Campaign against computer subs** and **published test and crush depths** are being built. They get their own sections here when they are in.
+- **Installer.** Players still extract a zip by hand.
+- **Many weapons at once.** Only the first 12 torpedoes and decoys a player has in the water are shared.
+
+The order of work is in the [plan](plan.md#steps).

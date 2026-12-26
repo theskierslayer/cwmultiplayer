@@ -1,0 +1,248 @@
+# Player guide
+
+This guide covers test version 0.8.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
+You can also [test it alone](#test-alone) against a simulated friend.
+
+- [What you need](#what-you-need)
+- [Install](#install)
+- [Host a session](#host-a-session)
+- [Join a session](#join-a-session)
+- [Set up the duel in the lobby](#set-up-the-duel-in-the-lobby)
+- [During the fight](#during-the-fight)
+- [Test alone](#test-alone)
+- [Depth warning](#depth-warning)
+- [DotMod](#dotmod)
+- [Update, turn off or remove](#update-turn-off-or-remove)
+- [Troubleshooting](#troubleshooting)
+- [Known limits](#known-limits)
+- [Privacy and safety](#privacy-and-safety)
+
+## What you need
+
+- The Steam version of Cold Waters on Windows, version 1.15g. Other versions have not been checked.
+- A friend with the same game and the same mod version. Give them the same zip you used.
+- DotMod on both PCs or on neither. If you use it, both of you need the same version, with the same files.
+- Steam running, if you want to use invites. Without it, you can join with a code instead.
+
+## Install
+
+There is no public download yet. The mod comes as a zip named `CWMultiplayer-test-<version>.zip`.
+
+1. Close Cold Waters.
+2. Open the game folder. In Steam, right-click Cold Waters and choose **Manage > Browse local files**. It is the folder that
+   holds `ColdWaters.exe`.
+3. Extract everything in the zip into that folder. `winhttp.dll` and the `BepInEx` folder must sit right next to
+   `ColdWaters.exe`, not inside another folder.
+4. Start the game from Steam.
+
+A **Multiplayer** entry should appear in the main menu, below **Single Mission**. If it does not, see
+[Troubleshooting](#troubleshooting).
+
+The mod replaces no game files. It is loaded when the game starts, by the mod loader BepInEx, which is in the zip.
+
+## Host a session
+
+1. In the main menu, open **Multiplayer** and press **Host a session**. If Windows asks whether the game may use the network,
+   allow it.
+2. Bring your friend in, in one of two ways:
+
+| Way | What to do | Works when |
+|---|---|---|
+| Steam invite | Press **Invite a Steam friend** and pick them in the Steam window. | You are Steam friends and the Steam overlay is on. No port has to be opened. |
+| Join code | Press **Copy code** and send it to them. | They are on your own network, or your router opened the port. The page tells you which. |
+
+The Steam invite is the easier one. The code is made new each time you host, so an old one stops working.
+
+### What the page says about the join code
+
+| Message | Meaning |
+|---|---|
+| Asking your router to open port ... | Wait a few seconds. |
+| Your router opened port ... | A friend anywhere can use the code. Copy it now, because it may differ from the one shown before. |
+| Your router did not open the port ... | The code works only on your own network. Use a Steam invite, or [forward the port yourself](#forward-the-port-yourself). |
+| Your internet connection cannot be reached directly ... | Your internet provider shares one address between customers. Use a Steam invite for friends elsewhere. |
+| Windows did not let the game open a port ... | Only Steam invites work. |
+
+The mod closes the port again when you stop hosting or quit. It asks the router for four hours at a time and does not renew, so
+if you host for longer than that, stop and host again before someone new joins with a code.
+
+### Forward the port yourself
+
+1. In your router's settings, forward the TCP port shown on the page to this PC. It is normally 27541. The mod picks another
+   one if that is taken.
+2. Type your public address into the box on the page. The code changes to include it.
+3. Copy the new code and send it.
+
+## Join a session
+
+- **By Steam invite:** accept it in Steam. If the game is closed, Steam starts it and the mod joins by itself.
+- **By code:** open **Multiplayer**, paste the code into the box and press **Join**. Capital letters, spaces and dashes do not matter.
+
+The two games then check that you have the same game version, DotMod and game data, and mod versions that understand each other. If
+something differs, the message says what. Some mod versions can connect but behave differently, so still use the same zip on both PCs.
+
+## Set up the duel in the lobby
+
+The lobby opens as soon as you are connected.
+
+| Setting | Who picks it | Choices |
+|---|---|---|
+| Map | Host | The places used by the game's single missions, including DotMod's |
+| Time | Host | Dawn, day, dusk or night |
+| Weather, sea, sonar layer | Host | The game's own lists |
+| Your sub | Each player | Submarines the game offers both to the player and as an opponent |
+
+1. The host sets up the duel, and each player picks a sub.
+2. The guest presses **Ready**. If the host changes the map or conditions after that, the guest has to press it again.
+3. The host presses **Start game**. It only works while the guest is ready and still has the lobby open.
+4. Both games load the same mission. Continue from the briefing as usual.
+
+You can also start a normal mission from the game's menu. Both of you must pick the same single mission or training mission, and it
+needs an enemy submarine, which becomes your friend's sub. The weather and sonar layer can then differ between the two games.
+The game's own campaign cannot be shared.
+
+## During the fight
+
+Your friend's sub takes the place of the enemy submarine, moved by their game instead of the computer.
+
+**Shared:** the subs' movement, noise and damage, torpedoes, decoys, noisemakers, knuckles and active sonar.
+**Not shared:** missiles, so leave them out of the duel.
+
+- A hit counts in the game of the player who was hit. Your torpedo passes through your friend's sub on your screen until their
+  game reports the hit, and then you see "Your torpedo hit ...".
+- Time compression cannot be switched on while your friend's sub is in the mission.
+
+### How it ends
+
+| You see | When |
+|---|---|
+| **YOU WIN** | Your friend's sub sinks, or they leave the battle for the menu |
+| **YOU SUNK** | Your sub sinks |
+| **GAME ENDED** | Your friend leaves the session, or the connection is lost |
+
+The result shows for 8 seconds, and then the game returns to the lobby. The lobby stays open for another round for as long as
+you are both connected. This is new in 0.8.0 and has not been tried in the real game yet.
+
+## Test alone
+
+1. Host a session.
+2. Press **Test alone with a simulated friend**. The lobby opens. Here you pick the simulated friend's sub too.
+3. Wait about two seconds for it to be ready, then press **Start game**.
+
+What the simulated friend does:
+
+- It appears about 3,000 yards off your right side, at your depth, and circles slowly at 8 to 16 knots.
+- It fires a torpedo after about 45 seconds, and again from time to time, one at a time.
+- It drops a noisemaker when your torpedo gets close, at most every 30 seconds.
+- Your noisemakers have an even chance of distracting its torpedo for a while.
+- Two hits from you sink it.
+
+It uses a real network connection on your own PC, so it tests everything except Steam and your router. It needs a port on this PC,
+so the button is off when Windows did not give the game one.
+
+## Depth warning
+
+The game crushes a sub that goes too deep, without warning. The mod adds one, in every mission, alone or together:
+
+- **Yellow, "Below test depth":** you are deeper than the sub's test depth.
+- **Red with an alarm, "CRUSH DEPTH NEAR - COME UP NOW":** you are within 150 feet of the depth that crushes the hull, or will reach
+  it in about 20 seconds at your present rate of descent.
+
+Damage makes the crush depth shallower, and the warning takes that into account.
+
+## DotMod
+
+The mod works with and without DotMod. It was checked with DotMod 0.4c.
+
+**Do not install DotMod versions before 0.4c.** According to DotMod's own release notes, they held code that could delete the game folder.
+
+The `tools/dotmod` folder in this repository has an installer that fetches the checked version:
+
+1. Put the folder inside your Cold Waters folder and name it `CWMultiplayer-Tools`.
+2. Close the game and double-click **Install DotMod.bat**. It downloads about 710 MB and needs about 3 GB free.
+3. Wait for the green **DONE**. If you see a red **STOPPED**, the message says why.
+
+It first copies the one game file that DotMod replaces into `CWMultiplayer-Backup`. Keep that folder, because **Remove DotMod.bat** needs
+it to bring the plain game back.
+
+DotMod has a newer menu, `UseNewGUI`, which is off by default. Leave it off, because the Multiplayer entry is only added to the classic menu.
+
+## Update, turn off or remove
+
+- **Update:** close the game and extract the new zip over the old one. Your friend needs the same version.
+- **Turn off for now:** rename `winhttp.dll` to `winhttp.dll.off`. Rename it back to turn the mod on.
+- **Remove:** delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `CWMultiplayer-README.txt` and the `BepInEx` folder.
+  If you use other BepInEx mods, delete only `BepInEx\plugins\CWMultiplayer` and `CWMultiplayer-README.txt`.
+
+Removing the mod does not remove DotMod, and removing DotMod does not remove this mod.
+
+## Troubleshooting
+
+The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh each time the game starts, so copy it before you restart.
+
+### Starting the game
+
+| Problem | What to try |
+|---|---|
+| The game does not open | End any old Cold Waters in Task Manager and try again. If it still does not open, [turn the mod off](#update-turn-off-or-remove). If it opens then, the mod is the cause, and the log should show why. |
+| No Multiplayer entry in the menu | Check that `winhttp.dll` is next to `ColdWaters.exe`. With DotMod, check that `UseNewGUI` is off. Then look in the log: it should say `MOD READY` and `menu: Multiplayer entry added`. |
+| The log says `MOD LOADED WITH ... FAILED HOOKS` | Your game version is not one the mod knows, or another mod changes the same things. |
+| There is no log | The mod loader did not start. Extract the zip again, and check whether your antivirus removed `winhttp.dll`. |
+
+### Steam
+
+| Message | What to try |
+|---|---|
+| Steam: not available. Is Steam running? | Start Steam, sign in, and start the game from Steam. |
+| The Steam overlay is off ... | Turn on the overlay in Steam's settings, or use the join code. |
+| Steam: could not load steam_api.dll ... | Extract the zip again. |
+| Could not join: the session is full or has ended. | Ask your friend to host again and send a new invite. |
+
+### Connecting
+
+| Message | What to try |
+|---|---|
+| Still reading the game's data files ... | Wait a few seconds after the game starts, then try again. |
+| That join code is not complete or has a typing mistake. | Copy the whole code again. |
+| The join code is wrong or from an older session. | Ask the host for the code now on their page. |
+| Could not reach the host. ... | The host must still be hosting, and their page must say the router opened the port. Otherwise use a Steam invite. |
+| The host did not answer. | Something answered but did not finish connecting. Try again, or use a Steam invite. |
+| The host has a different version of this mod. | Install the same zip on both PCs. |
+| Your game version or DotMod differs from the host's. | Both need game version 1.15g, and the same DotMod or none. |
+| Your mod files differ from the host's. | Some ship, weapon, sensor or mission files differ. Install DotMod again on both PCs, or verify the game files in Steam and remove other mods. |
+| The session already has two players. | Only two can play. |
+| Lost the connection to ... | Nothing arrived for 90 seconds. Host again and rejoin. |
+
+### In the lobby and the fight
+
+| Problem | What to try |
+|---|---|
+| **Start game** stays off | The guest must press **Ready** and keep the lobby open. |
+| "Your game does not have the map the host picked." | Pick another map, and check that you both have the same DotMod. |
+| "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
+| "... is in a different mission." | Both of you must start the same mission. |
+| "Campaign battles cannot be shared." | Use the lobby or a single mission. |
+
+When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name.
+The mod does not write the join code or Steam IDs to it.
+
+## Known limits
+
+- Two players only, one against the other.
+- Missiles, surface ships and aircraft are not shared.
+- These have not been tried in the real game yet: a second real player, joining by code from another PC, and opening a router port. The
+  parts that do not need the game pass their tests.
+- If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
+  port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.
+- Only Windows has been tried.
+
+Being built now, and not in this version: a campaign against computer subs, alone or together, and test and crush depths closer to published figures.
+
+## Privacy and safety
+
+- **Only give the join code to the person you play with.** It holds your network address and the session's secret. Anyone who has it can
+  try to take the second place while you are hosting.
+- Messages between the games cannot be forged or changed on the way, but they are not encrypted. With a join code, someone on the
+  network path could read them.
+- Each game has to know where the other sub is. A friend with an altered game could see you when they should not, so play with
+  people you trust.

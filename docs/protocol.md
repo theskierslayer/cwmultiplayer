@@ -1,0 +1,173 @@
+# Network messages
+
+This describes protocol version 4, used by mod versions 0.7.0 to 0.8.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+`Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
+
+- [Transport](#transport)
+- [Joining](#joining)
+- [Protection after joining](#protection-after-joining)
+- [Message types](#message-types)
+- [Limits](#limits)
+- [Join code](#join-code)
+- [Steam lobby](#steam-lobby)
+- [Changing the format](#changing-the-format)
+
+All numbers are little-endian, and "float" is a 32-bit IEEE number. Positions use the game's units: 1 is about 75 yards, sea level is
+y = 1000, and speed is a tenth of the knots.
+
+## Transport
+
+A message is at most 512 bytes (`Wire.MaxMessage`), including its type byte and tag. An `ILink` carries whole messages in order.
+
+| Link | How it carries a message |
+|---|---|
+| `TcpLink` | A 2-byte size, then the message. The size is checked before the message is read. |
+| `SteamLink` | One reliable Steam P2P packet per message, on channel 0. |
+
+## Joining
+
+The first byte of every message is its type. The guest speaks first.
+
+| Step | Sender | Type | Content |
+|---|---|---|---|
+| 1 | Guest | `Hello` (1) | `CWMP` in ASCII, protocol version (2 bytes), guest nonce (32 bytes) |
+| 2 | Host | `Challenge` (2) | Host nonce (32 bytes) |
+| 3 | Guest | `Join` (3) | Identity and proof |
+| 4 | Host | `Welcome` (4) | Identity and proof |
+
+Instead of step 2 or 4, the host can send `Reject` (5) with one byte for the reason, and close:
+
+| Byte | Reason |
+|---|---|
+| 1 | Wrong secret |
+| 2 | Session full |
+| 3 | Other protocol version |
+| 4 | Other game code |
+| 5 | Other game data |
+
+An identity is:
+
+| Bytes | Content |
+|---|---|
+| 16 | Module ID of the loaded `Assembly-CSharp.dll`. It differs between game versions and DotMod. |
+| 32 | SHA-256 over the game's data files (`GameFiles.cs`) |
+| 1 to 24 | Player name: English letters, digits, space, `_`, `-` and `.` |
+| 32 | Proof |
+
+The key and proofs are HMAC-SHA256, where `|` joins bytes:
+
+```
+key   = HMAC(secret, "CWMP session")
+proof = HMAC(key, "Join" or "Welcome" | host nonce | guest nonce | identity without the proof)
+```
+
+The secret itself is never sent over this connection. The host checks, in this order: the proof, whether the seat is free, the game
+code, then the game data. The guest checks the host's proof too.
+
+## Protection after joining
+
+Every later message ends in a 16-byte tag, the first half of an HMAC-SHA256:
+
+```
+to host  = HMAC(key, "to host"  | host nonce | guest nonce)
+to guest = HMAC(key, "to guest" | host nonce | guest nonce)
+tag      = HMAC(key of this direction, "message" | counter (8 bytes) | type and content), first 16 bytes
+```
+
+Each direction counts its messages from 0. The counter is not sent, so a forged, repeated, missing or reordered message fails the check
+and ends the session. Messages are authenticated but **not encrypted**.
+
+## Message types
+
+| Type | Number | Sent | Content |
+|---|---|---|---|
+| `Mission` | 10 | When the sender enters or leaves a mission, and on connecting | Mission number (4 bytes). 0 means none, and -1 one that cannot be shared. |
+| `State` | 11 | Every 0.1 s in the same mission | The sender's sub |
+| `Ping` | 12 | After 2 s with nothing sent | Nothing |
+| `Leave` | 13 | When the sender leaves the session | Nothing |
+| `Weapons` | 14 | With every `State` | All the sender's torpedoes and decoys in the water |
+| `WeaponGone` | 15 | When a weapon of the receiver ends in the sender's game | Weapon ID (2), whether it hit (1) |
+| `Countermeasure` | 16 | When the sender drops a noisemaker or leaves a knuckle | Type (2), x, y, z (floats) |
+| `Damage` | 17 | Every 2 s, and at once when sinking | Damage from 0 to 1 (float), whether it is sinking (1) |
+| `Lobby` | 18 | When the sender's lobby state changes | See below |
+| `Start` | 19 | Host only, when the host starts the duel | Nothing. It means the duel in the last `Lobby` message. |
+
+Mission numbers are 1000 plus the number of a single mission, 2000 plus that of a training mission, or 3000 plus the map of a lobby duel.
+`State`, `Weapons` and the three combat events are ignored while the sender has not announced a mission.
+
+### State, 34 bytes
+
+| Bytes | Field | Allowed |
+|---|---|---|
+| 0-3 | Sender's clock in milliseconds | Any |
+| 4-15 | x, y, z | x and z from -5000 to 5000, y from 900 to 1001 |
+| 16-27 | Pitch, heading, roll in degrees | -360 to 360 |
+| 28-31 | Speed | -3 to 7 |
+| 32 | Telegraph (signed) | -1 to 10 |
+| 33 | Flags: 1 cavitating, 2 active sonar | 0 to 3 |
+
+### Weapons, 29 bytes each, at most 12
+
+| Bytes | Field | Allowed |
+|---|---|---|
+| 0-1 | Weapon ID, chosen by its owner | Unique in the message |
+| 2-3 | Type, the game's own weapon number | Checked against the game's list before use |
+| 4-15 | x, y, z | As in `State` |
+| 16-23 | Pitch, heading | -360 to 360 |
+| 24-27 | Speed in game units per second | 0 to 5 |
+| 28 | Flags: 1 searching, 2 homing on the receiver, 4 passive | 0 to 7 |
+
+The list is always complete. A weapon that is missing from it has ended.
+
+### Lobby, 12 bytes
+
+| Bytes | Field |
+|---|---|
+| 0-1 | Map: its number in the game's list of single missions, or 0 for none yet |
+| 2, 3, 4, 5 | Place of the time, weather, sea and sonar layer in their lists |
+| 6-9 | Seed for the sonar conditions, so both games roll the same |
+| 10 | Place of the sender's sub in the list of subs |
+| 11 | Ready: 0 or 1 |
+
+The guest sends the host's duel back, to show what it is ready for. The host can only start when the two are equal. The guest's game loads
+the duel only if its player is ready for exactly that one.
+
+## Limits
+
+Breaking a limit closes the connection.
+
+| Limit | Value |
+|---|---|
+| Connections waiting to finish joining | 4 |
+| Time to finish joining | 25 s |
+| Silence once connected | 90 s, because loading a mission freezes the game |
+| Messages | 40 a second on average, with 3600 saved up for after a freeze |
+| Combat events waiting to be handled | 200 |
+| Unsent data on a direct connection | 64 KiB |
+| Messages waiting on a Steam link | 4000 |
+
+## Join code
+
+A code is 15 bytes, written as 24 characters in groups of four:
+
+| Bytes | Content |
+|---|---|
+| 4 | IPv4 address |
+| 2 | Port, high byte first |
+| 8 | The session's secret |
+| 1 | First byte of the SHA-256 of the rest, to catch typing mistakes |
+
+The characters are `ABCDEFGHJKMNPQRSTVWXYZ0123456789`, five bits each, highest bit first. There is no I, L, O or U.
+
+## Steam lobby
+
+The host opens a friends-only lobby for two and puts the secret in its data under `cwmp_secret`, as hexadecimal bytes joined by dashes. The
+guest reads it from there, sends to the lobby's owner, and joins with the same steps as above. The host only listens to members of its lobby.
+
+## Changing the format
+
+1. Raise `Wire.Version` whenever two versions could misunderstand each other. The host refuses any other number.
+2. Check the size, every number and every list position of what you read. Throw a `ProtocolException` for anything out of range.
+3. Make sure the largest message still fits in 512 bytes with its type byte and tag.
+4. Add tests to `tests/NetTests.cs` for the good case and for bad values.
+5. Update this page.
