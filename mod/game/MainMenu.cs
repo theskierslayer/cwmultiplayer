@@ -28,6 +28,8 @@ namespace CWMultiplayer.Game
         private string listTitle;
         private Action<int> listPicked;
         private Vector2 listScroll;
+        private bool suggesting;     // The guest is putting a suggestion together.
+        private BattleSettings idea; // What it is so far.
         private string codeToJoin = string.Empty;
         private string publicAddress = string.Empty;
         private string code = string.Empty;
@@ -85,10 +87,11 @@ namespace CWMultiplayer.Game
             float scale = Screen.height / DesignHeight;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
-            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 80f, 560f, 570f), "Multiplayer " + MultiplayerPlugin.Version + (Log.On ? " (dev)" : ""), GUI.skin.window);
+            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 50f, 560f, 650f), "Multiplayer " + MultiplayerPlugin.Version + (Log.On ? " (dev)" : ""), GUI.skin.window);
             GUILayout.Space(10f);
             bool alone = !match.Hosting && !match.Joining;
             campaignPage &= alone;
+            suggesting &= match.Friend != null && !match.Hosting && match.Lobby.Mine.Battle.Map != 0;
             if (match.Friend == null && !campaignPage)
             {
                 list = null;
@@ -324,6 +327,11 @@ namespace CWMultiplayer.Game
             LobbyState theirs = match.Friend.PeerLobby;
             string friend = match.Friend.Peer.Name;
             bool known = Duels.IsKnown(mine.Battle);
+            if (suggesting)
+            {
+                DrawSuggesting(friend);
+                return;
+            }
             GUILayout.Box("You" + (match.Hosting ? " (host)" : "") + ": " + Status(known, mine));
             GUILayout.Box(friend + (match.Hosting ? "" : " (host)") + ": "
                 + (match.Friend.PeerMission != 0 ? "in a mission" : Status(known, theirs)));
@@ -352,6 +360,7 @@ namespace CWMultiplayer.Game
                     : "Your game does not have the map the host picked.");
             }
             GUILayout.Space(4f);
+            DrawSuggestion(friend, known);
             if (match.Hosting)
             {
                 bool canStart = lobby.CanStart && match.Friend.PeerMission == 0;
@@ -380,24 +389,85 @@ namespace CWMultiplayer.Game
         {
             BattleSettings duel = mine.Battle;
             bool host = match.Hosting;
-            if (DrawChoice("Map", Duels.Find(duel).Name, host))
+            DrawMap(duel, host, picked =>
             {
-                Choose("Choose a map", Duels.Maps.ConvertAll(map => map.Name), picked =>
-                {
-                    BattleSettings changed = lobby.Mine.Battle;
-                    changed.Map = (ushort)Duels.Maps[picked].Number;
-                    lobby.SetUp(changed);
-                });
-            }
-            DrawPickedSub(lobby, mine, host || !mine.Ready);
+                BattleSettings changed = lobby.Mine.Battle;
+                changed.Map = picked;
+                lobby.SetUp(changed);
+            });
+            DrawPickedSub(lobby, mine);
             DrawFriendsSub(theirs);
-            duel.Time = DrawStep("Time", Duels.Times, duel.Time, host);
-            duel.Weather = DrawStep("Weather", Duels.Weathers, duel.Weather, host);
-            duel.Sea = DrawStep("Sea", Duels.Seas, duel.Sea, host);
-            duel.Layer = DrawStep("Sonar layer", Duels.Layers, duel.Layer, host);
+            DrawConditions(ref duel, host);
             if (host && !duel.Same(mine.Battle))
             {
                 lobby.SetUp(duel);
+            }
+        }
+
+        private void DrawMap(BattleSettings battle, bool allowed, Action<ushort> picked)
+        {
+            if (DrawChoice("Map", Duels.Find(battle).Name, allowed))
+            {
+                Choose("Choose a map", Duels.Maps.ConvertAll(map => map.Name),
+                    place => picked((ushort)Duels.Maps[place].Number));
+            }
+        }
+
+        private static void DrawConditions(ref BattleSettings battle, bool allowed)
+        {
+            battle.Time = DrawStep("Time", Duels.Times, battle.Time, allowed);
+            battle.Weather = DrawStep("Weather", Duels.Weathers, battle.Weather, allowed);
+            battle.Sea = DrawStep("Sea", Duels.Seas, battle.Sea, allowed);
+            battle.Layer = DrawStep("Sonar layer", Duels.Layers, battle.Layer, allowed);
+        }
+
+        /// <summary>The page on which the guest puts a suggestion together.</summary>
+        private void DrawSuggesting(string friend)
+        {
+            GUILayout.Label("Suggest this to " + friend + ":");
+            DrawMap(idea, true, picked => idea.Map = picked);
+            DrawConditions(ref idea, true);
+            GUILayout.Space(8f);
+            if (GUILayout.Button("Send suggestion", GUILayout.Height(34f)))
+            {
+                match.Friend.SendSuggestion(Suggestion.From(idea));
+                suggesting = false;
+            }
+            if (GUILayout.Button("Cancel", GUILayout.Height(28f)))
+            {
+                suggesting = false;
+            }
+        }
+
+        /// <summary>In the lobby: the guest's way to that page, or what the guest suggested to the host.</summary>
+        private void DrawSuggestion(string friend, bool known)
+        {
+            BattleSettings wanted;
+            if (!match.Hosting && match.Friend.MySuggestion.Map != 0)
+            {
+                GUILayout.Label(friend + " has not answered your suggestion yet.");
+            }
+            else if (!match.Hosting && known)
+            {
+                if (GUILayout.Button("Suggest another map or conditions", GUILayout.Height(28f)))
+                {
+                    idea = match.Lobby.Mine.Battle;
+                    suggesting = true;
+                }
+            }
+            else if (match.TryGetSuggestion(out wanted))
+            {
+                GUILayout.Box(friend + " suggests: " + Duels.Find(wanted).Name + "\n" + Duels.Times[wanted.Time] + ", "
+                    + Duels.Weathers[wanted.Weather] + ", sea " + Duels.Seas[wanted.Sea] + ", sonar layer "
+                    + Duels.Layers[wanted.Layer]);
+                GUILayout.BeginHorizontal();
+                bool use = GUILayout.Button("Use this", GUILayout.Height(28f));
+                bool decline = GUILayout.Button("No, thanks", GUILayout.Height(28f));
+                GUILayout.EndHorizontal();
+                if (use || decline)
+                {
+                    match.Answer(use);
+                }
             }
         }
 
@@ -410,14 +480,13 @@ namespace CWMultiplayer.Game
             GUILayout.Label("Map: " + Duels.Find(battle).Name);
             GUILayout.Label("Time: " + Duels.Times[battle.Time] + "     Weather: " + Duels.Weathers[battle.Weather]
                 + "     Sea: " + Duels.Seas[battle.Sea]);
-            DrawPickedSub(lobby, mine, !mine.Ready);
+            DrawPickedSub(lobby, mine);
             DrawFriendsSub(theirs);
         }
 
-        // A guest who is ready has agreed to the whole picture, own sub included.
-        private void DrawPickedSub(Lobby lobby, LobbyState mine, bool allowed)
+        private void DrawPickedSub(Lobby lobby, LobbyState mine)
         {
-            if (DrawChoice("Your sub", Duels.SubAt(mine.Sub).Name, allowed))
+            if (DrawChoice("Your sub", Duels.SubAt(mine.Sub).Name, true))
             {
                 Choose("Choose your sub", Duels.Subs.ConvertAll(sub => sub.Name), lobby.PickSub);
             }

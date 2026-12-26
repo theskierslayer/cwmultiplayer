@@ -13,6 +13,9 @@ PLAY WITH A FRIEND
    again when you stop.
 2. In the lobby the host chooses a duel against each other or a campaign on one side, and sets it up.
    In the campaign you cannot hit each other. Each player picks a sub. The guest presses "Ready" and the host starts.
+   The guest can suggest another map or conditions, and the host uses them or not.
+   In a campaign battle, point at the tactical map to mark it for your friend: Ctrl+1 for "go here",
+   Ctrl+2 for "attack this" and Ctrl+3 for "watch out".
 3. When a battle is decided, the game shows the result and goes back to the lobby.
 Torpedoes, missiles, decoys and noisemakers work between both players. A missile that drops a torpedo can hit any
 sub. Other missiles only hit a sub at the surface, as in the game itself.

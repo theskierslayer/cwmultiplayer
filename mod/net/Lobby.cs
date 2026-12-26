@@ -64,6 +64,56 @@ namespace CWMultiplayer.Net
         }
     }
 
+    /// <summary>The map and conditions that the guest would like to play. The host decides about them.</summary>
+    public struct Suggestion
+    {
+        public const int Size = 2 + 4;
+
+        public ushort Map; // From 1. 0 when there is no suggestion.
+        public byte Time, Weather, Sea, Layer;
+
+        public static Suggestion From(BattleSettings battle)
+        {
+            return new Suggestion
+            {
+                Map = battle.Map, Time = battle.Time, Weather = battle.Weather, Sea = battle.Sea, Layer = battle.Layer,
+            };
+        }
+
+        /// <summary>The same battle with the suggested map and conditions.</summary>
+        public BattleSettings In(BattleSettings battle)
+        {
+            battle.Map = Map;
+            battle.Time = Time;
+            battle.Weather = Weather;
+            battle.Sea = Sea;
+            battle.Layer = Layer;
+            return battle;
+        }
+
+        public byte[] Pack()
+        {
+            return Wire.Join(BitConverter.GetBytes(Map), new[] { Time, Weather, Sea, Layer });
+        }
+
+        public static Suggestion Unpack(byte[] body)
+        {
+            if (body.Length != Size)
+            {
+                throw new ProtocolException("suggestion has the wrong size");
+            }
+            Suggestion s = new Suggestion
+            {
+                Map = BitConverter.ToUInt16(body, 0), Time = body[2], Weather = body[3], Sea = body[4], Layer = body[5],
+            };
+            if (s.Map == 0)
+            {
+                throw new ProtocolException("suggestion has no map");
+            }
+            return s;
+        }
+    }
+
     /// <summary>What one player shows the other while both are in the menu.</summary>
     public struct LobbyState
     {
@@ -157,8 +207,10 @@ namespace CWMultiplayer.Net
             }
         }
 
+        /// <summary>A guest who picks another sub has to say again that they are ready.</summary>
         public void PickSub(int sub)
         {
+            mine.Ready &= isHost || sub == mine.Sub;
             mine.Sub = (byte)sub;
         }
 

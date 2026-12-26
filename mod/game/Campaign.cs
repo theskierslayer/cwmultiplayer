@@ -20,6 +20,8 @@ namespace CWMultiplayer.Game
         private readonly ConfigEntry<string> saved;
         private List<Opponents> choices;
         private BattleSettings next; // Worked out once, because the lobby asks for it all the time.
+        private Suggestion changed;  // The friend's idea for one battle, which the player accepted.
+        private int changedBattle;
         private int sub = -1;
         private string savedSub; // By name, because the game's lists are not loaded yet when this is read.
 
@@ -65,6 +67,7 @@ namespace CWMultiplayer.Game
         internal void Begin()
         {
             Settings.Cleared = 0;
+            changedBattle = 0;
             Settings.Seed = BitConverter.ToInt32(Wire.RandomBytes(4), 0);
             Started = true;
             LastResult = null;
@@ -104,7 +107,14 @@ namespace CWMultiplayer.Game
                 next = settings.NextBattle(Duels.Maps.ConvertAll(map => (ushort)map.Number).ToArray(), pool.ToArray(),
                     Duels.Times.Length, Duels.Weathers.Length, Duels.Seas.Length, Duels.Layers.Length);
             }
-            return next;
+            return next.Battle == changedBattle ? changed.In(next) : next;
+        }
+
+        /// <summary>Fights the next battle on this map and in these conditions. Later battles stay as they are.</summary>
+        internal void Change(Suggestion wanted)
+        {
+            changed = wanted;
+            changedBattle = Settings.Cleared + 1;
         }
 
         /// <summary>Counts a battle as won. Returns false if it was counted before or is not the next one.</summary>

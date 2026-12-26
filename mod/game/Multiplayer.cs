@@ -241,6 +241,7 @@ namespace CWMultiplayer.Game
             RemoteSub.Forget();
             EnemySubs.Forget();
             SharedWeapons.Forget();
+            MapMarkers.Forget();
             if (InCampaign)
             {
                 mission = withFriend ? CampaignBattles + battle.Battle : NotShared;
@@ -323,6 +324,12 @@ namespace CWMultiplayer.Game
                 {
                     Log.Info("the player's target is the friend");
                 }
+                CombatEvent marker;
+                if (SharesMap && MapMarkers.TryPlace(out marker))
+                {
+                    Friend.SendEvent(marker);
+                    Log.Info("you marked the map: " + marker.Idea + ", enemy " + marker.Enemy);
+                }
             }
             if (ending.Update())
             {
@@ -353,6 +360,7 @@ namespace CWMultiplayer.Game
             RemoteSub.Forget();
             EnemySubs.Forget();
             SharedWeapons.Forget();
+            MapMarkers.Forget();
             announcedTo = null; // Tells the friend.
         }
 
@@ -361,13 +369,27 @@ namespace CWMultiplayer.Game
             if (InCampaign && mission != 0 && EnemySubs.Any && RemoteSub.Player != null && !ending.Active)
             {
                 GUI.Box(new Rect(10f, 40f, 460f, 26f), Situation());
-                if (aimsAtFriend)
+                if (aimsAtFriend && Friend != null)
                 {
                     GUI.Box(new Rect(10f, 70f, 460f, 42f), "Your target is " + Friend.Peer.Name + ", who is on your side.\n"
                         + "Your weapons cannot hit them. Find an enemy.");
                 }
+                if (SharesMap)
+                {
+                    MapMarkers.Draw(Friend.Peer.Name, aimsAtFriend ? 116f : 70f);
+                }
             }
             ending.Draw();
+        }
+
+        /// <summary>Whether both players are fighting this campaign battle now, and can mark each other's maps.</summary>
+        private bool SharesMap
+        {
+            get
+            {
+                return withFriend && mission > 0 && !friendGone && RemoteSub.Player != null && Friend != null
+                    && Friend.PeerMission == mission;
+            }
         }
 
         private bool InCampaign { get { return ours && !battle.IsDuel; } }
@@ -438,6 +460,11 @@ namespace CWMultiplayer.Game
                     Prepare();
                 }
             }
+            bool accepted;
+            if (friend != null && friend.TryTakeAnswer(out accepted))
+            {
+                report(friend.Peer.Name + (accepted ? " accepted your suggestion." : " declined your suggestion."));
+            }
             bool start = startPressed && lobby.Start();
             startPressed = false;
             if (start || lobby.TakeStart())
@@ -478,6 +505,29 @@ namespace CWMultiplayer.Game
                     lobby.PickSub(Duels.DefaultSub(true));
                 }
             }
+        }
+
+        /// <summary>For the host: what the guest would like to play instead, if there is such a wish.</summary>
+        internal bool TryGetSuggestion(out BattleSettings wanted)
+        {
+            Suggestion suggestion = Friend.PeerSuggestion;
+            wanted = suggestion.In(lobby.Mine.Battle);
+            return Hosting && suggestion.Map != 0 && lobby.Mine.Battle.Map != 0 && Duels.IsKnown(wanted);
+        }
+
+        internal void Answer(bool accept)
+        {
+            BattleSettings wanted;
+            accept &= TryGetSuggestion(out wanted);
+            if (accept && CampaignMode)
+            {
+                Campaign.Change(Suggestion.From(wanted));
+            }
+            else if (accept)
+            {
+                lobby.SetUp(wanted);
+            }
+            Friend.AnswerSuggestion(accept);
         }
 
         /// <summary>The host's start button. Acted on in Update, because loading changes the menus.</summary>
@@ -669,6 +719,13 @@ namespace CWMultiplayer.Game
                     break;
                 case Kind.Countermeasure:
                     SharedWeapons.PlaceCountermeasure(e);
+                    break;
+                case Kind.Marker:
+                    if (withFriend)
+                    {
+                        MapMarkers.Receive(e);
+                        Log.Info("friend marked the map: " + e.Idea + ", enemy " + e.Enemy);
+                    }
                     break;
                 case Kind.Damage:
                     if (!RemoteSub.Damage(e.Damage, e.Sinking))
