@@ -52,6 +52,12 @@ Likely possible, not tested yet. The game ships no Steam library, so the mod has
 - Joining by address and password stays as the fallback, so the mod never depends on Steam alone.
 - Check Valve's terms for shipping `steam_api.dll` before a public release.
 
+## Main menu
+
+A Multiplayer entry sits below Single Mission and opens the host, join and invite page. It is added while the game runs,
+by copying one of the game's own buttons, so no menu files change. DotMod keeps the same classic menu unless its
+`UseNewGUI` setting, off by default, is turned on. That newer menu would need its own entry.
+
 ## Security requirements
 
 Applies to the server and to the mod's network code. Each item gets an automated test.
@@ -69,7 +75,7 @@ Known limit: each game must know where the other sub is in order to run its sona
 
 ## Steps
 
-1. **Feasibility.** Code study done. Enemy sub control proven in the game. Remaining: Steam invites, the time compression block, and a report of the player's torpedoes going backwards.
+1. **Feasibility.** Code study done. Enemy sub control proven in the game. Time compression block proven. Remaining: Steam invites, the main menu entry, and a report of the player's torpedoes going backwards.
 2. **Connect two games.** Steam invite test first, then the GUI server, secure handshake, and each player sees the other's sub move in the same mission.
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.

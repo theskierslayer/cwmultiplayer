@@ -10,10 +10,10 @@ namespace CWMultiplayer.Probe
 {
     /// <summary>
     /// Feasibility test, not the multiplayer mod. In the real game it checks that we can take an
-    /// enemy sub away from the AI and drive it (F11), that Steam invites open (Ctrl+F11), and
+    /// enemy sub away from the AI and drive it (F11), that Steam invites open (main menu, Multiplayer), and
     /// where fired torpedoes are aimed.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.2.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.3.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -24,6 +24,7 @@ namespace CWMultiplayer.Probe
         private const float MessageSeconds = 6f;
 
         private SteamInvites steam;
+        private MainMenu menu;
         private string message = string.Empty;
         private float messageUntil;
 
@@ -41,6 +42,7 @@ namespace CWMultiplayer.Probe
             Log.LogInfo(failed == 0 ? "PROBE READY" : "PROBE LOADED WITH " + failed + " FAILED HOOKS");
 
             steam = new SteamInvites(Show);
+            menu = new MainMenu(steam.Invite, () => message);
             try
             {
                 steam.Start(Path.GetDirectoryName(Info.Location));
@@ -59,6 +61,7 @@ namespace CWMultiplayer.Probe
 
         private void OnGUI()
         {
+            menu.Draw();
             if (Time.realtimeSinceStartup < messageUntil)
             {
                 GUI.Box(new Rect(10f, 10f, 620f, 26f), message);
@@ -75,16 +78,10 @@ namespace CWMultiplayer.Probe
         private void Update()
         {
             steam.Update();
+            menu.Update();
             if (Input.GetKeyDown(KeyCode.F11))
             {
-                if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
-                {
-                    steam.Invite();
-                }
-                else
-                {
-                    TogglePuppet();
-                }
+                TogglePuppet();
             }
         }
 
