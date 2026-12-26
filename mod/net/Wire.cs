@@ -15,6 +15,7 @@ namespace CWMultiplayer.Net
     {
         Hello = 1, Challenge, Join, Welcome, Reject,
         Mission = 10, State, Ping, Leave, Weapons, WeaponGone, Countermeasure, Damage, Lobby, Start, Enemies, BattleWon,
+        Suggestion, Answer, Marker,
     }
 
     public enum Refusal : byte
@@ -97,7 +98,7 @@ namespace CWMultiplayer.Net
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 8;
+        public const ushort Version = 9;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;

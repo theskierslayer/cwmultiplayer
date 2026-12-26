@@ -44,6 +44,7 @@ namespace CWMultiplayer.Net
         private const float SearchDistance = 27f;    // about 2000 yards
         private const float HomingDistance = 14f;    // about 1000 yards
         private const double FooledSeconds = 25;
+        private const byte Day = 1, Night = 3;      // Places in the lobby's list of times.
         private const float HitDistance = 0.7f;      // about 50 yards
         private const float HitDamage = 0.55f;       // so the second hit sinks it
         private const float NoisemakerDistance = 10f;
@@ -81,6 +82,7 @@ namespace CWMultiplayer.Net
         private double missileAge;
         private float aimX, aimZ; // Where the missile goes: the target's place when it was fired.
         private int shots;
+        private bool suggested;
         private ushort weaponId;
         private int prey; // In a campaign: the enemy its torpedo is after.
 
@@ -178,6 +180,13 @@ namespace CWMultiplayer.Net
                 offeredAt = now;
             }
             lobby.SetReady(now - offeredAt >= ReadySeconds);
+            if (!suggested && lobby.Mine.Ready)
+            {
+                suggested = true; // Once, so that the player can try it without being bothered.
+                Suggestion idea = Suggestion.From(offered);
+                idea.Time = (byte)(idea.Time == Night ? Day : Night);
+                session.SendSuggestion(idea);
+            }
             lobby.TakeStart(); // Nothing to load: it appears when the host's game is in the mission.
         }
 
@@ -273,6 +282,10 @@ namespace CWMultiplayer.Net
             if (patrol >= nextShot && !torpedoRuns && !missileRuns && (!OnYourSide || FindPrey()))
             {
                 Shoot(arsenal());
+                if (OnYourSide)
+                {
+                    SuggestAttack();
+                }
             }
         }
 
@@ -320,6 +333,19 @@ namespace CWMultiplayer.Net
             EnemyState enemy = Array.Find(session.PeerEnemies.Enemies, other => other.Index == prey);
             target = enemy.Sub;
             return !enemy.Sinking && enemy.Sub.Y != 0;
+        }
+
+        /// <summary>Marks the enemy that it fires at on the player's map.</summary>
+        private void SuggestAttack()
+        {
+            SubState target;
+            if (TryFindTarget(out target))
+            {
+                session.SendEvent(new CombatEvent
+                {
+                    Kind = Kind.Marker, Idea = Idea.Attack, Enemy = (byte)(prey + 1), X = target.X, Z = target.Z,
+                });
+            }
         }
 
         private bool FindPrey()

@@ -27,7 +27,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
@@ -361,6 +361,67 @@ internal static class NetTests
         host.Stop();
     }
 
+    private static void Suggestions()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        Lobby a = new Lobby(true), b = new Lobby(false);
+        Action both = () => { host.Update(); guest.Update(); a.Update(host.Guest, true); b.Update(guest, true); };
+        BattleSettings battle = new BattleSettings { Map = 2, Time = 1, Seed = 9, Battle = 1, Battles = 2, Enemies = new byte[] { 4 } };
+        a.SetUp(battle);
+        Check(Until(() => b.Mine.Battle.Same(battle), both), "guest sees the battle");
+        b.SetReady(true);
+        Check(Until(() => a.CanStart, both), "ready");
+        b.PickSub(3);
+        Check(!b.Mine.Ready, "another sub has to be agreed to");
+        Check(Until(() => host.Guest.PeerLobby.Sub == 3 && !a.CanStart, both), "host sees the guest's sub");
+
+        Suggestion wish = new Suggestion { Map = 7, Time = 3, Weather = 2, Sea = 1, Layer = 4 };
+        guest.SendSuggestion(wish);
+        Check(Until(() => host.Guest.PeerSuggestion.Map != 0, both), "host sees the wish");
+        Check(host.Guest.PeerSuggestion.Equals(wish) && a.Mine.Battle.Same(battle), "and nothing changes by itself");
+        BattleSettings wanted = host.Guest.PeerSuggestion.In(battle);
+        Check(wanted.Map == 7 && wanted.Layer == 4 && wanted.Seed == 9 && wanted.Enemies[0] == 4, "only map and conditions");
+        a.SetUp(wanted);
+        host.Guest.AnswerSuggestion(true);
+        bool accepted = false;
+        Check(Until(() => guest.TryTakeAnswer(out accepted), both) && accepted, "accepted");
+        Check(Until(() => b.Mine.Battle.Same(wanted), both), "guest sees the new battle");
+        Check(guest.MySuggestion.Map == 0 && host.Guest.PeerSuggestion.Map == 0, "settled");
+        host.Guest.AnswerSuggestion(true); // To nothing.
+        guest.SendMission(1);
+        Check(Until(() => host.Guest.PeerMission == 1, both) && !guest.TryTakeAnswer(out accepted), "no answer without a wish");
+        guest.SendSuggestion(wish);
+        Check(Until(() => host.Guest.PeerSuggestion.Map != 0, both), "again");
+        host.Guest.AnswerSuggestion(false);
+        Check(Until(() => guest.TryTakeAnswer(out accepted), both) && !accepted, "declined");
+        host.Guest.SendSuggestion(wish);
+        Check(Until(() => guest.Closed, both), "a host does not suggest");
+        host.Stop();
+
+        host = Host();
+        guest = Joined(host);
+        guest.AnswerSuggestion(true);
+        Check(Until(() => host.Guest == null, host.Update, guest.Update), "a guest does not answer");
+        host.Stop();
+        Refused(() => Suggestion.Unpack(new byte[Suggestion.Size]));
+        Refused(() => Suggestion.Unpack(new byte[] { 1, 0, 0, 0, 0 }));
+    }
+
+    private static void MarkedMaps()
+    {
+        CombatEvent good = new CombatEvent { Kind = Kind.Marker, Idea = Idea.WatchOut, Enemy = 8, X = -12.5f, Z = 4000f };
+        Check(CombatEvent.Unpack(Kind.Marker, good.Pack()).Equals(good), "arrives as it was sent");
+        Refused(() => CombatEvent.Unpack(Kind.Marker, new CombatEvent { Kind = Kind.Marker, Idea = (Idea)3 }.Pack()));
+        Refused(() => CombatEvent.Unpack(Kind.Marker, new CombatEvent { Kind = Kind.Marker, Enemy = 9 }.Pack()));
+        foreach (float bad in new[] { float.NaN, float.PositiveInfinity, 5001f, -1e30f })
+        {
+            Refused(() => CombatEvent.Unpack(Kind.Marker, new CombatEvent { Kind = Kind.Marker, X = bad }.Pack()));
+            Refused(() => CombatEvent.Unpack(Kind.Marker, new CombatEvent { Kind = Kind.Marker, Z = bad }.Pack()));
+        }
+        Refused(() => CombatEvent.Unpack(Kind.Marker, new byte[9]));
+    }
+
     private static void LobbyRefuses()
     {
         // A start the guest has not agreed to does nothing, and a guest cannot start anything.
@@ -431,6 +492,8 @@ internal static class NetTests
             Try(() => EnemyReport.Unpack(noise));
             Try(() => LobbyState.Unpack(noise));
             Try(() => CombatEvent.Unpack((Kind)random.Next(15, 18), noise));
+            Try(() => CombatEvent.Unpack(Kind.Marker, noise));
+            Try(() => Suggestion.Unpack(noise));
         }
     }
 
@@ -565,7 +628,7 @@ internal static class NetTests
             raw.Send(channel.Seal(Kind.Mission, new byte[] { 6, 0, 0, 0 }));
             for (int i = 0; i < 20; i++)
             {
-                int[] sizes = { 0, 1, 3, 4, 5, 12, 14, 34, 29, 58, random.Next(0, 490) };
+                int[] sizes = { 0, 1, 6, 10, 3, 4, 5, 12, 14, 34, 29, 58, random.Next(0, 490) };
                 byte[] body = new byte[sizes[random.Next(sizes.Length)]];
                 if (random.Next(3) > 0)
                 {
@@ -798,6 +861,7 @@ internal static class NetTests
         enemy.Sub.X = me.X + 50;
         bool reached = false;
         bool ownPassed = true;
+        bool marked = false;
         for (int i = 0; i < 6000 && !reached; i++)
         {
             now += 0.1;
@@ -816,6 +880,7 @@ internal static class NetTests
             while (session.TryNextEvent(out e))
             {
                 ownPassed &= e.Kind != Kind.WeaponGone;
+                marked |= e.Kind == Kind.Marker && e.Idea == Idea.Attack && e.Enemy == 1 && e.X == enemy.Sub.X;
             }
             foreach (WeaponState weapon in session.PeerWeapons)
             {
@@ -824,6 +889,7 @@ internal static class NetTests
             }
         }
         Check(reached, "its torpedo reaches the enemy");
+        Check(marked, "it marks the enemy on the map");
         Check(ownPassed, "the host's own torpedo does not hit it");
         SubState at = session.PeerState;
         Check(Math.Abs(at.X - me.X) + Math.Abs(at.Z - me.Z) < 25, "it stays close");

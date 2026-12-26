@@ -67,6 +67,15 @@ and each hit report counts once. No way to run code or to fill the memory was fo
 |---|---|---|---|
 | Low | An error while moving a friend's weapon would have come back in every physics step, slowing the game and filling the log. | That weapon is ended after the first error. | None: needs the game |
 
+## Suggestions and map markers, version 0.14.0
+
+The three new messages were reviewed at commit de1f518. Their size and values are checked, only the guest can suggest and only
+the host can answer, and a suggestion changes nothing until the host accepts it. Each player has at most three markers.
+
+| Risk | Problem | Fix | Test |
+|---|---|---|---|
+| Low | With logging on, a friend who sends markers all the time could write about 40 lines a second to the log. | At most one line a second for each kind of marker. | None: needs the game |
+
 ## Known limits
 
 - **Cheating.** Each game must know where the other sub is, and believes the other game about its position, weapons and
