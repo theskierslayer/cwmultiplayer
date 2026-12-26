@@ -15,7 +15,7 @@ namespace CWMultiplayer.Game
 
         private static readonly string[] BattleCounts = Numbers(CampaignSettings.MaxBattles, " battle", " battles");
         private static readonly string[] EnemyCounts = Numbers(BattleSettings.MaxEnemies, " in battle 1", " in battle 1");
-        private static readonly string[] Modes = { "Duel against each other", "Campaign on one side" };
+        private static readonly string[] Modes = { "Duel: fight each other", "Campaign: both against the computer" };
         private static readonly string[] Growth = { "The same number", "One more each battle" };
 
         private readonly Multiplayer match;
@@ -334,6 +334,7 @@ namespace CWMultiplayer.Game
             }
             if (match.Hosting && match.CampaignMode)
             {
+                GUILayout.Label(friend + " is on your side here, and your weapons cannot hit them. To fight each other, choose the duel.");
                 DrawCampaign(match.Campaign, false);
                 DrawFriendsSub(theirs);
             }
