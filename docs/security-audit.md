@@ -76,6 +76,18 @@ the host can answer, and a suggestion changes nothing until the host accepts it.
 |---|---|---|---|
 | Low | With logging on, a friend who sends markers all the time could write about 40 lines a second to the log. | At most one line a second for each kind of marker. | None: needs the game |
 
+## Submarines from a plain-game mod, version 0.15.0
+
+The installer can convert the submarines of another mod for DotMod. This was reviewed at commit 54a5ad5. The other mod's files
+are treated as untrusted: names and paths are checked, links are refused, only text, pictures and sounds are written, and the
+original is moved to a backup, never deleted.
+
+| Risk | Problem | Fix | Test |
+|---|---|---|---|
+| Low | A changed DotMod list, or a changed list of converted files, could make the installer write a text file or delete an empty folder outside `override`, but still inside the game folder. The list was also checked only while deleting. | Every name is checked before anything is written or deleted. | `SubPackLeavesFolder` |
+| Low | A broken or hostile mod with huge files could fill the memory, or keep the installer busy for a very long time. | Limits on file size, line length and total size. A picture is read once. | `SubPackSizes` |
+| Low | If the disk was full right after the other mod was moved to the backup, it would have stayed there. | It is moved back. | None |
+
 ## Known limits
 
 - **Cheating.** Each game must know where the other sub is, and believes the other game about its position, weapons and

@@ -25,6 +25,12 @@ namespace CWMultiplayer.Setup
         private const int MostWeapons = 6; // DotMod stops the game when a submarine has more.
         private const string NormalTube = "533";
 
+        // Far more than any real mod has. They keep a broken or hostile one from filling the memory.
+        private const long MostText = 8 << 20;       // Bytes in one text file.
+        private const long MostOutput = 1L << 30;    // Bytes in all new files, which are held in memory.
+        private const int MostLines = 2000;          // In the description of one weapon or sensor.
+        private const int LongestLine = 4000;
+
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false);
         private static readonly Regex GoodName = new Regex(@"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$");
         private static readonly Regex Media = new Regex(@"^[A-Za-z0-9_ /.()-]+\.(png|jpg|dds|ogg|wav)$", RegexOptions.IgnoreCase);
@@ -61,6 +67,7 @@ namespace CWMultiplayer.Setup
         private HashSet<string> knownDecoys;
         private string source;
         private SortedDictionary<string, byte[]> output;
+        private long outputSize;
 
         public SubPack(GameFolder game, Action<string> report)
         {
@@ -84,9 +91,14 @@ namespace CWMultiplayer.Setup
             source = found ? Target : LastBackup() + "/";
             game.RefuseLinksIn(source);
             Convert();
+            foreach (string name in output.Keys)
+            {
+                RefuseOutside(name);
+            }
+            string backup = FreeBackup();
             if (found)
             {
-                game.MoveFolder(Target, FreeBackup());
+                game.MoveFolder(Target, backup);
             }
             else
             {
@@ -95,7 +107,20 @@ namespace CWMultiplayer.Setup
             // The list goes first, so that a half-finished folder can still be taken away again.
             string[] names = new string[output.Count];
             output.Keys.CopyTo(names, 0);
-            game.Write(List, new MemoryStream(Utf8.GetBytes(string.Join("\r\n", names) + "\r\n")));
+            try
+            {
+                game.Write(List, new MemoryStream(Utf8.GetBytes(string.Join("\r\n", names) + "\r\n")));
+            }
+            catch
+            {
+                if (found)
+                {
+                    // Without the list, the mod would stay in the backup folder for good.
+                    game.DeleteFolderIfEmpty(Target);
+                    game.MoveFolder(backup, Target);
+                }
+                throw;
+            }
             foreach (KeyValuePair<string, byte[]> file in output)
             {
                 game.Write(Target + file.Key, new MemoryStream(file.Value));
@@ -130,7 +155,7 @@ namespace CWMultiplayer.Setup
         {
             string file = game.At(folder + "weapons.txt");
             return File.Exists(file) && File.Exists(game.At(folder + "vessels/_vessel_list.txt"))
-                && Array.Exists(File.ReadAllLines(file), line => Key(line) == "RangeInYards");
+                && Array.Exists(ReadLines(file), line => Key(line) == "RangeInYards");
         }
 
         private string LastBackup()
@@ -160,19 +185,12 @@ namespace CWMultiplayer.Setup
 
         private void DeleteOurs()
         {
-            string inside = game.At(Target);
+            List<string> names = new List<string>(Array.ConvertAll(Lines(List), line => line.Trim()));
+            names.RemoveAll(name => name.Length == 0);
+            names.ForEach(RefuseOutside);
             List<string> folders = new List<string>();
-            foreach (string line in File.ReadAllLines(game.At(List)))
+            foreach (string name in names)
             {
-                string name = line.Trim();
-                if (name.Length == 0)
-                {
-                    continue;
-                }
-                if (!game.At(Target + name).StartsWith(inside, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new SetupException("The list of converted files names a file in the wrong folder: " + name + ".");
-                }
                 game.Delete(Target + name);
                 for (int slash = name.LastIndexOf('/'); slash > 0; slash = name.LastIndexOf('/', slash - 1))
                 {
@@ -188,8 +206,24 @@ namespace CWMultiplayer.Setup
             game.DeleteFolderIfEmpty(Target);
         }
 
+        /// <summary>Stops at a name that is not plainly inside the override folder.</summary>
+        private void RefuseOutside(string name)
+        {
+            if (!IsPlainPath(name) || !game.At(Target + name).StartsWith(game.At(Target), StringComparison.OrdinalIgnoreCase))
+            {
+                throw new SetupException("A converted file would be in the wrong folder: " + name + ".");
+            }
+        }
+
+        /// <summary>Whether no part of the path is empty or only dots and spaces, which can lead to another folder.</summary>
+        private static bool IsPlainPath(string name)
+        {
+            return Array.TrueForAll(name.Split('/', '\\'), part => part.Trim('.', ' ').Length > 0);
+        }
+
         private void Convert()
         {
+            outputSize = 0;
             output = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
             ReadDotMod();
             weapons = Parts(source + "weapons.txt", "[Depth Charges, Mortars and Shells]", "WeaponObjectReference");
@@ -212,7 +246,7 @@ namespace CWMultiplayer.Setup
                 {
                     continue; // DotMod has its own versions of the plain game's submarines.
                 }
-                string[] lines = File.ReadAllLines(file, Encoding.UTF8);
+                string[] lines = ReadLines(file);
                 if (Array.Exists(lines, line => Key(line) == "ShipType" && Value(line) == "SUBMARINE"))
                 {
                     string problem = AddSub(name, lines);
@@ -244,7 +278,7 @@ namespace CWMultiplayer.Setup
             {
                 string name = null;
                 string size = NormalTube;
-                foreach (string line in File.ReadAllLines(file, Encoding.UTF8))
+                foreach (string line in ReadLines(file))
                 {
                     switch (Key(line))
                     {
@@ -260,7 +294,7 @@ namespace CWMultiplayer.Setup
             }
             foreach (string file in DotModFiles("sensors"))
             {
-                foreach (string line in File.ReadAllLines(file, Encoding.UTF8))
+                foreach (string line in ReadLines(file))
                 {
                     if (Key(line) == "SonarModel" || Key(line) == "RADARModel")
                     {
@@ -560,6 +594,10 @@ namespace CWMultiplayer.Setup
                 }
                 if (part != null && !IsComment(line) && line.Trim().Length > 0)
                 {
+                    if (line.Length > LongestLine || part.Lines.Count == MostLines)
+                    {
+                        throw new SetupException("The mod in the override folder has a description that is too long, in " + file + ".");
+                    }
                     part.Lines.Add(line.Trim());
                 }
             }
@@ -575,7 +613,7 @@ namespace CWMultiplayer.Setup
                 string file = File.Exists(game.At(own)) ? own : english;
                 if (File.Exists(game.At(file)))
                 {
-                    output[language + "/" + name] = File.ReadAllBytes(game.At(file));
+                    Keep(language + "/" + name, file);
                 }
                 else
                 {
@@ -606,8 +644,7 @@ namespace CWMultiplayer.Setup
                 foreach (string value in Value(line).Split(',', '|'))
                 {
                     string name = value.Trim();
-                    if (Media.IsMatch(name) && !name.StartsWith("/", StringComparison.Ordinal)
-                        && Array.TrueForAll(name.Split('/'), part => part.Trim('.', ' ').Length > 0))
+                    if (Media.IsMatch(name) && IsPlainPath(name))
                     {
                         Copy(name, null);
                     }
@@ -617,22 +654,53 @@ namespace CWMultiplayer.Setup
 
         private void Copy(string name, string instead)
         {
+            if (output.ContainsKey(name))
+            {
+                return; // Many lines can name the same picture.
+            }
             string from = File.Exists(game.At(source + name)) ? source + name : instead;
             if (from != null && File.Exists(game.At(from)))
             {
-                output[name] = File.ReadAllBytes(game.At(from));
+                Keep(name, from);
             }
+        }
+
+        private void Keep(string name, string from)
+        {
+            string path = game.At(from);
+            Count(new FileInfo(path).Length); // Before it is read.
+            output[name] = File.ReadAllBytes(path);
         }
 
         private void Put(string name, List<string> lines)
         {
-            output[name] = Utf8.GetBytes(string.Join("\r\n", lines.ToArray()) + "\r\n");
+            byte[] content = Utf8.GetBytes(string.Join("\r\n", lines.ToArray()) + "\r\n");
+            Count(content.Length);
+            output[name] = content;
+        }
+
+        private void Count(long bytes)
+        {
+            outputSize += bytes;
+            if (outputSize > MostOutput)
+            {
+                throw new SetupException("The mod in the override folder is too large to convert. Nothing was changed.");
+            }
         }
 
         private string[] Lines(string name)
         {
             string path = game.At(name);
-            return File.Exists(path) ? File.ReadAllLines(path, Encoding.UTF8) : new string[0];
+            return File.Exists(path) ? ReadLines(path) : new string[0];
+        }
+
+        private static string[] ReadLines(string path)
+        {
+            if (new FileInfo(path).Length > MostText)
+            {
+                throw new SetupException("This file is too large to be read: " + path + ".");
+            }
+            return File.ReadAllLines(path, Encoding.UTF8);
         }
 
         private static bool IsComment(string line)
