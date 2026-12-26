@@ -14,7 +14,7 @@ namespace CWMultiplayer.Game
     public class MultiplayerPlugin : BaseUnityPlugin
     {
         internal const string Id = "theskierslayer.cwmultiplayer";
-        internal const string Version = "0.12.2";
+        internal const string Version = "0.13.0";
 
         internal static Multiplayer Match;
 
@@ -243,7 +243,17 @@ namespace CWMultiplayer.Game
 
         private static bool StepCopy(Torpedo __instance)
         {
-            return !SharedWeapons.Step(__instance, Time.realtimeSinceStartup, Time.deltaTime);
+            try
+            {
+                return !SharedWeapons.Step(__instance, Time.realtimeSinceStartup, Time.deltaTime);
+            }
+            catch (Exception problem)
+            {
+                // Otherwise the same error would come back many times a second. The game now ends this weapon.
+                Log.Error("friend's weapon cannot be moved: " + problem);
+                __instance.destroyMe = true;
+                return true;
+            }
         }
 
         private static bool SkipForCopy(Torpedo __instance)

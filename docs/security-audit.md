@@ -54,8 +54,18 @@ the log switch. The build accepts BepInEx and `steam_api.dll` only with the righ
 | Low | A link planted in the game folder under the name of a temporary file could send a new file to another place. | What is there is deleted first, and the file must be new. | `Links` |
 | Low | The new error handling in the mod handled the enemies before it closed the session, so a broken enemy could keep the session open. | The session is closed first. | None: needs the game |
 
-The installer has not run on Windows yet. It is not signed, so Windows may warn about an unknown publisher. Only get it from the
+Version 0.12.2 of the installer has updated an older version on a real Windows PC. It is not signed, so Windows may warn about an unknown publisher. Only get it from the
 project's own page. DotMod's data files, which cannot run code, are counted but not compared one by one.
+
+## Missiles, version 0.13.0
+
+The missile sharing was reviewed at commit 71e9856. Height, speed, number and kind of a friend's weapons are checked before
+use. New ones appear at most 5 times a second, a missile that vanished from the friend's list flies on for at most a second,
+and each hit report counts once. No way to run code or to fill the memory was found.
+
+| Risk | Problem | Fix | Test |
+|---|---|---|---|
+| Low | An error while moving a friend's weapon would have come back in every physics step, slowing the game and filling the log. | That weapon is ended after the first error. | None: needs the game |
 
 ## Known limits
 
