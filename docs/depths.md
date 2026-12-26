@@ -1,7 +1,7 @@
 # Diving depths
 
 From version 0.9.0 the mod replaces the game's test and crush depths with published figures, in every mission.
-The game's files stay as they are; the change is made in memory by `mod/probe/Depths.cs`.
+The game's files stay as they are; the change is made in memory by `mod/game/Depths.cs`.
 
 Navies keep real limits secret, sources disagree, and most crush depths have never been published. Read these as
 the best public estimates, not facts. Both players' games use the same table, and the game no longer picks a

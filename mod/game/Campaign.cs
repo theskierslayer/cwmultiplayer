@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using BepInEx.Configuration;
 using CWMultiplayer.Net;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// The player's custom campaign: what it is made of, which battle comes next, and who won. Kept in the
@@ -193,7 +193,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                ProbePlugin.Log.LogWarning("campaign: the saved one cannot be read: " + e.Message);
+                Log.Warning("campaign: the saved one cannot be read: " + e.Message);
             }
         }
     }

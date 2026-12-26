@@ -2,7 +2,7 @@ using System;
 using System.Reflection;
 using HarmonyLib;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// The game's own Easy, Normal, Hard and Elite setting, borrowed for the length of a battle. The plain
@@ -44,7 +44,7 @@ namespace CWMultiplayer.Probe
         {
             Setting = level;
             UIFunctions.globaluifunctions.textparser.ReadDifficultyData();
-            ProbePlugin.Log.LogInfo("difficulty: " + Names[level]);
+            Log.Info("difficulty: " + Names[level]);
         }
 
         private static int Setting

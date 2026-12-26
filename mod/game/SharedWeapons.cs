@@ -5,7 +5,7 @@ using CWMultiplayer.Net;
 using HarmonyLib;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// Torpedoes, decoys and noisemakers of both players and of the enemies they fight together. A weapon is
@@ -274,7 +274,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception problem)
             {
-                ProbePlugin.Log.LogError("friend's noisemaker cannot be shown: " + problem);
+                Log.Error("friend's noisemaker cannot be shown: " + problem);
                 UnityEngine.Object.Destroy(thing);
                 return;
             }
@@ -282,7 +282,7 @@ namespace CWMultiplayer.Probe
             {
                 placing = false;
             }
-            ProbePlugin.Log.LogInfo("friend dropped " + (data.isKnuckle ? "a knuckle" : "a noisemaker"));
+            Log.Info("friend dropped " + (data.isKnuckle ? "a knuckle" : "a noisemaker"));
         }
 
         /// <summary>What the simulated friend should fire: the kind its sub carries, or -1.</summary>
@@ -336,7 +336,7 @@ namespace CWMultiplayer.Probe
             string name = weapon == null ? "gone" : weapon.databaseweapondata.weaponName + ", "
                 + (Vector3.Distance(weapon.transform.position, RemoteSub.Player.transform.position)
                     * GameDataManager.yardsScale).ToString("0") + " yards from you";
-            ProbePlugin.Log.LogInfo(what + ": weapon " + id + " (" + name + ")");
+            Log.Info(what + ": weapon " + id + " (" + name + ")");
         }
 
         private static Copy Place(WeaponState state)
@@ -356,7 +356,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                ProbePlugin.Log.LogError("friend's weapon cannot be shown: " + e);
+                Log.Error("friend's weapon cannot be shown: " + e);
                 UnityEngine.Object.Destroy(made);
                 return null;
             }

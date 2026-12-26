@@ -1,7 +1,7 @@
 using System;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>Shows who won for a few seconds, then leaves the battle the way the game itself does.</summary>
     internal sealed class MatchEnd
@@ -38,7 +38,7 @@ namespace CWMultiplayer.Probe
             detail = explanation;
             color = won ? new Color(0.4f, 1f, 0.4f) : new Color(1f, 0.35f, 0.3f);
             leaveAt = Time.realtimeSinceStartup + ShowSeconds;
-            ProbePlugin.Log.LogInfo("match over: " + headline + " " + explanation);
+            Log.Info("match over: " + headline + " " + explanation);
         }
 
         internal void Cancel()
@@ -115,7 +115,7 @@ namespace CWMultiplayer.Probe
             }
             catch (Exception e)
             {
-                ProbePlugin.Log.LogError("match over: could not close the battle cleanly: " + e);
+                Log.Error("match over: could not close the battle cleanly: " + e);
             }
         }
     }

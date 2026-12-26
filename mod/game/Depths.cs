@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// Published diving depths in place of the game's own. Real figures are secret or disputed, so these are
@@ -78,7 +78,7 @@ namespace CWMultiplayer.Probe
                 ship.actualTestDepth = 1000f - limit.Test / GameDataManager.unitsToFeet;
                 changed++;
             }
-            ProbePlugin.Log.LogInfo("depths: published figures for " + changed + " subs, the game's own for "
+            Log.Info("depths: published figures for " + changed + " subs, the game's own for "
                 + (unknown.Count == 0 ? "none" : string.Join(", ", unknown.ToArray())));
         }
 

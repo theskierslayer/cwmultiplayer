@@ -2,7 +2,7 @@ using System.Collections.Generic;
 using CWMultiplayer.Net;
 using UnityEngine;
 
-namespace CWMultiplayer.Probe
+namespace CWMultiplayer.Game
 {
     /// <summary>
     /// The computer enemies of a campaign battle. When two players fight them together: the game's AI can only hunt
@@ -12,6 +12,7 @@ namespace CWMultiplayer.Probe
     internal static class EnemySubs
     {
         private const float SwitchSeconds = 30f; // An enemy keeps its commander at least this long.
+        private const float NoteSeconds = 10f;
         private const float MuchCloser = 0.6f;   // It switches when the other player is this much closer.
 
         private sealed class Enemy
@@ -19,6 +20,7 @@ namespace CWMultiplayer.Probe
             public Puppet Puppet;
             public bool WithGuest;
             public float Decided;
+            public float NextNote;
         }
 
         private static readonly List<Enemy> Enemies = new List<Enemy>();
@@ -195,7 +197,8 @@ namespace CWMultiplayer.Probe
 
         private static void Command(int place, bool here)
         {
-            Puppet puppet = Enemies[place].Puppet;
+            Enemy enemy = Enemies[place];
+            Puppet puppet = enemy.Puppet;
             if (here)
             {
                 puppet.Release();
@@ -204,7 +207,13 @@ namespace CWMultiplayer.Probe
             {
                 puppet.Hold();
             }
-            ProbePlugin.Log.LogInfo("enemy " + (place + 1) + " is now commanded by " + (here ? "this" : "the friend's") + " game");
+            float now = Time.realtimeSinceStartup;
+            if (now < enemy.NextNote)
+            {
+                return; // The host decides how often this happens, and must not be able to fill the log.
+            }
+            enemy.NextNote = now + NoteSeconds;
+            Log.Info("enemy " + (place + 1) + " is now commanded by " + (here ? "this" : "the friend's") + " game");
         }
     }
 }

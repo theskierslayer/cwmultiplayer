@@ -47,8 +47,10 @@ Fixed there, from this audit:
 - An error caused by a friend's data closes the session instead of repeating in every frame.
 - A friend who keeps changing mission can no longer fill the log.
 
-Still open, low risk: a host with a modified game can hand enemies back and forth in every message, and each change writes a
-line to the guest's log (`Command` in `mod/probe/EnemySubs.cs`).
+## Installer, version 0.12.0
+
+One program in `installer` replaces the DotMod scripts, and keeps their checks. Not reviewed by this audit yet.
+`tests/InstallerTests.cs` covers changed and unknown program files, paths that leave the game folder, and folder links.
 
 ## Known limits
 

@@ -3,8 +3,8 @@ using System.Reflection;
 using HarmonyLib;
 
 /// <summary>
-/// Attaches every probe hook to a given copy of the game code, outside the game.
-/// Run from a folder holding the probe, BepInEx core files and that game's Managed files.
+/// Attaches every hook to a given copy of the game code, outside the game.
+/// Run from a folder holding the mod, BepInEx core files and that game's Managed files.
 /// </summary>
 public static class HookCheck
 {
@@ -23,9 +23,9 @@ public static class HookCheck
     private static int Run()
     {
         Console.WriteLine("game code id " + typeof(Vessel).Module.ModuleVersionId);
-        int failed = CWMultiplayer.Probe.Hooks.Install(new Harmony("hookcheck"), Console.WriteLine, Console.WriteLine);
-        // Force every probe method to compile, which fails if it uses a field or method this copy lacks.
-        foreach (Type type in typeof(CWMultiplayer.Probe.Hooks).Assembly.GetTypes())
+        int failed = CWMultiplayer.Game.Hooks.Install(new Harmony("hookcheck"), Console.WriteLine, Console.WriteLine);
+        // Force every method of the mod to compile, which fails if it uses a field or method this copy lacks.
+        foreach (Type type in typeof(CWMultiplayer.Game.Hooks).Assembly.GetTypes())
         {
             foreach (MethodInfo m in type.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Static
                 | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
