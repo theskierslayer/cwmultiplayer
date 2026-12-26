@@ -9,16 +9,23 @@ using UnityEngine;
 namespace CWMultiplayer.Probe
 {
     /// <summary>
-    /// Feasibility test, not the multiplayer mod. It answers two questions in the real game:
-    /// does our code load, and can we take an enemy sub away from the AI and drive it?
+    /// Feasibility test, not the multiplayer mod. In the real game it checks that we can take an
+    /// enemy sub away from the AI and drive it (F11), that Steam invites open (Ctrl+F11), and
+    /// where fired torpedoes are aimed.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.1.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.2.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
 
-        // About 450 yards to starboard (one world unit is roughly 75 yards).
-        private const float SideOffset = 6f;
+        // About 1500 yards to starboard (one world unit is roughly 75 yards). Closer than 1000 yards
+        // the game shortens the waypoint of a selected contact to 100 yards.
+        private const float SideOffset = 20f;
+        private const float MessageSeconds = 6f;
+
+        private SteamInvites steam;
+        private string message = string.Empty;
+        private float messageUntil;
 
         private float logTimer;
 
@@ -32,18 +39,58 @@ namespace CWMultiplayer.Probe
                 + ", DotMod folder present: " + Directory.Exists(dotMod));
             int failed = Hooks.Install(new Harmony("theskierslayer.cwmultiplayer.probe"), Log.LogInfo, Log.LogError);
             Log.LogInfo(failed == 0 ? "PROBE READY" : "PROBE LOADED WITH " + failed + " FAILED HOOKS");
+
+            steam = new SteamInvites(Show);
+            try
+            {
+                steam.Start(Path.GetDirectoryName(Info.Location));
+            }
+            catch (Exception e)
+            {
+                // Steam is optional: the rest of the test must still run without it.
+                Log.LogError("Steam: failed to start: " + e);
+            }
+        }
+
+        private void OnApplicationQuit()
+        {
+            steam.Stop();
+        }
+
+        private void OnGUI()
+        {
+            if (Time.realtimeSinceStartup < messageUntil)
+            {
+                GUI.Box(new Rect(10f, 10f, 620f, 26f), message);
+            }
+        }
+
+        private void Show(string text)
+        {
+            Log.LogInfo(text);
+            message = "CW Multiplayer test: " + text;
+            messageUntil = Time.realtimeSinceStartup + MessageSeconds;
         }
 
         private void Update()
         {
+            steam.Update();
             if (Input.GetKeyDown(KeyCode.F11))
             {
-                TogglePuppet();
+                if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+                {
+                    steam.Invite();
+                }
+                else
+                {
+                    TogglePuppet();
+                }
             }
         }
 
         private void FixedUpdate()
         {
+            TorpedoTrace.Tick(Time.deltaTime);
             Vessel puppet = Puppet.Current;
             Vessel player = Puppet.Player;
             if (puppet == null || player == null)
@@ -60,15 +107,15 @@ namespace CWMultiplayer.Probe
             }
         }
 
-        private static void TogglePuppet()
+        private void TogglePuppet()
         {
             if (Puppet.Current != null)
             {
                 Puppet.Release();
-                Log.LogInfo("Puppet released, AI is back in control");
+                Show("Puppet released, AI is back in control");
                 return;
             }
-            Log.LogInfo(Puppet.TakeFirstEnemySub()
+            Show(Puppet.TakeFirstEnemySub()
                 ? "PUPPET ON: the enemy sub now copies your course, speed and depth"
                 : "No living enemy submarine in this mission");
         }
@@ -164,7 +211,7 @@ namespace CWMultiplayer.Probe
             new[] { "VesselMovement", "MoveVessel", "SkipForPuppet", "prefix" },
             new[] { "VesselMovement", "TranslateShipForward", "SkipForPuppet", "prefix" },
             new[] { "PlayerFunctions", "SetTimeCompression", "BlockTimeCompression", "prefix" },
-            new[] { "WeaponSource", "FireTube", "PlayerFired", "postfix" },
+            new[] { "WeaponSource", "SetWeaponWaypointData", "WeaponAimed", "postfix" },
             new[] { "WeaponSource", "DropNoisemaker", "PlayerNoisemaker", "postfix" },
             new[] { "Enemy_Torpedo", "FireTorpedo", "EnemyFired", "prefix" },
             new[] { "Torpedo", "DestroyTorpedo", "TorpedoGone", "prefix" },
@@ -224,6 +271,8 @@ namespace CWMultiplayer.Probe
         {
             if (Puppet.Current == null || __instance.timeCompressionToggle != 0)
             {
+                ProbePlugin.Log.LogInfo("time compression switched "
+                    + (__instance.timeCompressionToggle == 0 ? "on" : "off"));
                 return true;
             }
             ProbePlugin.Log.LogInfo("time compression blocked");
@@ -237,9 +286,9 @@ namespace CWMultiplayer.Probe
             return !puppet;
         }
 
-        private static void PlayerFired()
+        private static void WeaponAimed(Torpedo torpedo)
         {
-            ProbePlugin.Log.LogInfo("player fired a tube");
+            TorpedoTrace.Launched(torpedo);
         }
 
         private static void PlayerNoisemaker()

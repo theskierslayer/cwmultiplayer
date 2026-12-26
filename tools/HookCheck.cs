@@ -30,6 +30,10 @@ public static class HookCheck
             foreach (MethodInfo m in type.GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Static
                 | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
             {
+                if ((m.Attributes & MethodAttributes.PinvokeImpl) != 0)
+                {
+                    continue; // Windows-only calls cannot be resolved here.
+                }
                 try
                 {
                     System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle);

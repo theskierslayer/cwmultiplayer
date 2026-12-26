@@ -2,8 +2,9 @@
 
 ## Verdict
 
-1v1 looks feasible. The code supports it and the test mod's hooks attach to both the plain game and DotMod.
-It has not been proven in the running game yet. The probe in `mod/probe` is that test.
+1v1 looks feasible, and its biggest unknown is proven. On 2026-12-26 the probe in `mod/probe` ran in the real game
+(plain 1.15g): it took an enemy sub from the AI and drove it through turns, speed changes and a dive to 600 ft.
+The probe's hooks also attach to DotMod's code outside the game, but it has not been run with DotMod installed.
 
 ## What the game looks like inside
 
@@ -68,7 +69,7 @@ Known limit: each game must know where the other sub is in order to run its sona
 
 ## Steps
 
-1. **Feasibility.** Code study done. Remaining: run the probe in the real game.
+1. **Feasibility.** Code study done. Enemy sub control proven in the game. Remaining: Steam invites, the time compression block, and a report of the player's torpedoes going backwards.
 2. **Connect two games.** Steam invite test first, then the GUI server, secure handshake, and each player sees the other's sub move in the same mission.
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.
