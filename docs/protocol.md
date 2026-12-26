@@ -1,6 +1,6 @@
 # Network messages
 
-This describes protocol version 4, used by mod versions 0.7.0 to 0.9.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 4, used by mod versions 0.7.0 to 0.10.0. The code is in `mod/net`: `Wire.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
@@ -103,7 +103,7 @@ Mission numbers are 1000 plus the number of a single mission, 2000 plus that of 
 | 4-15 | x, y, z | x and z from -5000 to 5000, y from 900 to 1001 |
 | 16-27 | Pitch, heading, roll in degrees | -360 to 360 |
 | 28-31 | Speed | -3 to 7 |
-| 32 | Telegraph (signed) | -1 to 10 |
+| 32 | Telegraph (signed) | 0 to 6. Versions before 0.10.0 allowed -1 to 10. |
 | 33 | Flags: 1 cavitating, 2 active sonar | 0 to 3 |
 
 ### Weapons, 29 bytes each, at most 12

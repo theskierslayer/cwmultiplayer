@@ -1,7 +1,7 @@
 # Player guide
 
-This guide covers test version 0.9.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
-You can also [test it alone](#test-alone) against a simulated friend.
+This guide covers test version 0.10.0. The mod lets two people fight each other, sub against sub, in Cold Waters.
+Alone, you can play a [custom campaign](#custom-campaign) against computer subs, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
 - [Install](#install)
@@ -9,6 +9,7 @@ You can also [test it alone](#test-alone) against a simulated friend.
 - [Join a session](#join-a-session)
 - [Set up the duel in the lobby](#set-up-the-duel-in-the-lobby)
 - [During the fight](#during-the-fight)
+- [Custom campaign](#custom-campaign)
 - [Test alone](#test-alone)
 - [Depth warning](#depth-warning)
 - [DotMod](#dotmod)
@@ -99,7 +100,7 @@ The lobby opens as soon as you are connected.
 
 You can also start a normal mission from the game's menu. Both of you must pick the same single mission or training mission, and it
 needs an enemy submarine, which becomes your friend's sub. The weather and sonar layer can then differ between the two games.
-The game's own campaign cannot be shared.
+Campaigns cannot be shared yet, neither the game's own nor the mod's.
 
 ## During the fight
 
@@ -122,6 +123,34 @@ Your friend's sub takes the place of the enemy submarine, moved by their game in
 
 The result shows for 8 seconds, and then the game returns to the lobby. The lobby stays open for another round for as long as
 you are both connected. This is new in 0.8.0 and has not been tried in the real game yet.
+
+## Custom campaign
+
+A row of battles against submarines that the computer commands, for one player. It is new in 0.10.0 and has not been tried in the real game yet.
+
+1. Open **Multiplayer** and press **Custom campaign**. The button is not there while you host or join, so leave the session first.
+2. Choose what the campaign is made of:
+
+| Setting | Choices |
+|---|---|
+| Your sub | The same list as in the lobby. You can change it before every battle. |
+| Enemies | Subs of every navy, of one navy, or only one kind of sub |
+| Map | One map, or another one in each battle |
+| Difficulty | Easy, normal, hard or elite |
+| Battles | 1 to 20 |
+| Enemy subs | 1 to 8 in the first battle |
+| Later on | The same number in every battle, or one more each time, up to 8 |
+
+3. Press **Begin campaign**, then **Start battle 1**.
+
+Sink every enemy sub to win a battle. If you are sunk or leave early, you can try the same battle again. After each battle the game goes back to the
+campaign's page. You start every battle with a repaired and fully loaded sub.
+
+Higher difficulty brings quieter enemies, a weaker hull and slower reloading. Later battles bring quieter enemies too. The time, weather, sea and sonar layer
+differ from battle to battle. The mod uses the game's own difficulty setting during a battle and puts yours back afterwards.
+
+Your progress is saved, so you can quit the game and press **Continue your campaign** another day. There is one campaign at a time. To change its settings,
+give it up and make a new one.
 
 ## Test alone
 
@@ -173,9 +202,9 @@ DotMod has a newer menu, `UseNewGUI`, which is off by default. Leave it off, bec
 
 ## Update, turn off or remove
 
-- **Update:** close the game and extract the new zip over the old one. Your friend needs the same version.
+- **Update:** close the game and extract the new zip over the old one. Your campaign is kept. Your friend needs the same version.
 - **Turn off for now:** rename `winhttp.dll` to `winhttp.dll.off`. Rename it back to turn the mod on.
-- **Remove:** delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `CWMultiplayer-README.txt` and the `BepInEx` folder.
+- **Remove:** this also deletes your campaign. Delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`, `CWMultiplayer-README.txt` and the `BepInEx` folder.
   If you use other BepInEx mods, delete only `BepInEx\plugins\CWMultiplayer` and `CWMultiplayer-README.txt`.
 
 Removing the mod does not remove DotMod, and removing DotMod does not remove this mod.
@@ -226,6 +255,7 @@ The mod's log is `BepInEx\LogOutput.log` in the game folder. It starts afresh ea
 | "This mission has no enemy submarine ..." | Use the lobby, or pick a mission with an enemy submarine, such as The Duel. |
 | "... is in a different mission." | Both of you must start the same mission. |
 | "Campaign battles cannot be shared." | Use the lobby or a single mission. |
+| "The battle could not be started." | Send the log, which says why. |
 
 When you report a problem, say what you were doing and add `BepInEx\LogOutput.log`. The log contains your friend's Steam name.
 The mod does not write the join code or Steam IDs to it.
@@ -234,13 +264,13 @@ The mod does not write the join code or Steam IDs to it.
 
 - Two players only, one against the other.
 - Missiles, surface ships and aircraft are not shared.
-- These have not been tried in the real game yet: the match ending, the new diving depths, a second real player, joining by code from another PC, and opening a router port. The
+- These have not been tried in the real game yet: the match ending, the new diving depths, the campaign, a second real player, joining by code from another PC, and opening a router port. The
   parts that do not need the game pass their tests.
 - If the game crashes while hosting, the router normally closes the port within four hours. Some routers only accept a
   port without a time limit. On those it stays open until you remove "Cold Waters multiplayer" in the router's settings.
 - Only Windows has been tried.
 
-Being built now, and not in this version: a campaign against computer subs, alone or together.
+Being built now, and not in this version: playing the campaign together with a friend.
 
 ## Privacy and safety
 

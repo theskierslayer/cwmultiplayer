@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.9.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.10.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -9,6 +9,7 @@ For anyone who works on the mod's code. It describes version 0.9.0. To play, see
 - [How the code fits together](#how-the-code-fits-together)
 - [Hooks into the game](#hooks-into-the-game)
 - [A match from start to end](#a-match-from-start-to-end)
+- [The campaign](#the-campaign)
 - [Working with DotMod](#working-with-dotmod)
 - [Pitfalls](#pitfalls)
 - [Common changes](#common-changes)
@@ -79,6 +80,7 @@ real connections on this PC and a clock they set themselves. They cover:
 
 - join codes, joining, every reason for refusal, and the lobby's rules
 - the simulated friend sailing and fighting
+- the campaign's settings and battle plans
 - forged, repeated, oversized, out-of-range and random messages, floods, and silent or stalled players
 - the router code, against a pretend router
 
@@ -132,6 +134,7 @@ ProbePlugin ── starts everything, calls it each frame
      ├─ Duels                      lists of maps and subs, starts the mission
      ├─ RemoteSub                  the friend's sub
      ├─ SharedWeapons              torpedoes, decoys, noisemakers
+     ├─ Campaign                   battles against computer subs ── Difficulty
      ├─ MatchEnd                   result on screen, back to the lobby
      └─ SimulatedFriend            pretend guest for testing alone
 ```
@@ -145,6 +148,7 @@ ProbePlugin ── starts everything, calls it each frame
 | `Session.cs` | `Session` is the talk with one player. `HostedSession` listens and keeps one guest. |
 | `Lobby.cs` | `DuelSettings`, `LobbyState` and the rule that both must agree on the same duel |
 | `Combat.cs` | `WeaponState` and `CombatEvent` |
+| `Campaign.cs` | `CampaignSettings`, and `BattlePlan`, which works out each battle |
 | `JoinCode.cs` | Address, port and secret as one text |
 | `PortOpener.cs` | Asks the router for a port by UPnP, on its own thread |
 | `GameFiles.cs` | One hash over the data files that change a fight |
@@ -165,6 +169,8 @@ such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key 
 | `Duels.cs` | Reads the maps and subs from the game's files and starts a mission the way the mission editor does |
 | `RemoteSub.cs` | Takes the enemy sub from the AI and moves it |
 | `SharedWeapons.cs` | Reports own weapons, and shows copies of the friend's |
+| `Campaign.cs` | The campaign's progress, choice of enemies and results |
+| `Difficulty.cs` | Borrows the game's own difficulty setting during a battle |
 | `MatchEnd.cs` | Shows the result for 8 seconds and leaves the battle |
 | `Depths.cs` | Puts published depths in place of the game's, in memory. The figures and sources are in [Diving depths](depths.md). |
 | `DepthAlarm.cs` | Depth warning and its sound |
@@ -206,6 +212,18 @@ stop the rest. The table is in `ProbePlugin.cs`.
    its weapons moving for a moment and then smooths out the difference.
 6. **A torpedo hits.** The copy in the target's game hits with the game's own damage code. That game sends `WeaponGone`, and the owner's game removes the real torpedo.
 7. **End.** `MatchEnd` shows the first result, leaves the battle and loads the menu. The menu opens the lobby again, since the session goes on.
+
+## The campaign
+
+It is for one player so far, and nothing about it goes over the network. A battle's mission number is -1, "cannot be shared".
+
+- **Same seed, same battles.** `BattlePlan.For` works out the map, conditions and enemies from `CampaignSettings` and the battle's number alone, so a lost battle comes back the same.
+- **Enemies.** The chosen subs are sorted from loud to quiet. Half of them can appear in a battle. Difficulty, and to a smaller part progress, moves that half towards the quiet end.
+- **Start.** `Duels.Start` builds the mission, as for a lobby duel, with one group for each enemy.
+- **Result.** `Campaign.Update` watches the battle and hands the result to `MatchEnd`. A win raises `Cleared` and is saved at once.
+- **Difficulty.** The plain game and DotMod keep the setting in different places, so `Difficulty` finds both by name. The player's own setting is put back after the battle.
+- **Progress** is one line in `BepInEx/config/theskierslayer.cwmultiplayer.probe.cfg`: the packed settings as hexadecimal, and the name of the player's sub. The
+  file can be edited by anyone, so it is checked like a message. If `CampaignSettings.Pack` changes, raise its `Format`. Older saves are then dropped.
 
 ## Working with DotMod
 
@@ -284,8 +302,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 ## Not finished
 
 - **Missiles** are not shared.
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, and the new diving depths.
-- **Campaign against computer subs** is being built. It gets its own section here when it is in.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, and the campaign.
+- **Playing the campaign together** is being built. It gets its own section here when it is in.
 - **Installer.** Players still extract a zip by hand.
 - **Many weapons at once.** Only the first 12 torpedoes and decoys a player has in the water are shared.
 
