@@ -11,7 +11,7 @@ namespace CWMultiplayer.Probe
     /// <summary>
     /// Early test version: two players can meet in a session and fight in the same mission.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.7.0")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.7.1")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;

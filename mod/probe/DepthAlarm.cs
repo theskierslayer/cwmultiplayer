@@ -21,8 +21,9 @@ namespace CWMultiplayer.Probe
         private const float RateSeconds = 0.5f;
         private const int SoundRate = 22050;
 
-        private readonly AudioSource speaker;
-        private readonly AudioClip horn;
+        private readonly GameObject owner;
+        private AudioSource speaker;
+        private AudioClip horn;
         private Level level;
         private Vessel sub;
         private float lastDepth;
@@ -33,10 +34,9 @@ namespace CWMultiplayer.Probe
 
         internal DepthAlarm(GameObject owner)
         {
-            speaker = owner.AddComponent<AudioSource>();
-            speaker.spatialBlend = 0f;
-            speaker.playOnAwake = false;
-            horn = MakeHorn();
+            // No sound is made here: the plugin wakes on Unity's loading thread, and using audio there
+            // stops the game from starting.
+            this.owner = owner;
         }
 
         internal void Update()
@@ -64,8 +64,21 @@ namespace CWMultiplayer.Probe
             if (level == Level.NearCrushDepth && Time.realtimeSinceStartup >= nextHorn)
             {
                 nextHorn = Time.realtimeSinceStartup + RepeatSeconds;
-                speaker.PlayOneShot(horn, 0.5f);
+                SoundHorn();
             }
+        }
+
+        /// <summary>Called from Update only, which runs on the main thread.</summary>
+        private void SoundHorn()
+        {
+            if (horn == null)
+            {
+                speaker = owner.AddComponent<AudioSource>();
+                speaker.spatialBlend = 0f;
+                speaker.playOnAwake = false;
+                horn = MakeHorn();
+            }
+            speaker.PlayOneShot(horn, 0.5f);
         }
 
         internal void Draw()
