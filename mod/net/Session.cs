@@ -31,6 +31,7 @@ namespace CWMultiplayer.Net
         private readonly Queue<CombatEvent> events = new Queue<CombatEvent>();
         private bool startAsked;
         private int battleWon;
+        private bool? answer;
         private BattleSettings startedBattle;
         private byte[] otherNonce;
         private Channel channel;
@@ -55,6 +56,12 @@ namespace CWMultiplayer.Net
         public int PeerMission { get; private set; }
 
         public LobbyState PeerLobby { get; private set; }
+
+        /// <summary>For the host: what the guest suggested last and is waiting to hear about. Map 0 if nothing.</summary>
+        public Suggestion PeerSuggestion { get; private set; }
+
+        /// <summary>For the guest: the suggestion that the host has not answered yet. Map 0 if there is none.</summary>
+        public Suggestion MySuggestion { get; private set; }
 
         public SubState PeerState { get; private set; }
 
@@ -144,7 +151,31 @@ namespace CWMultiplayer.Net
         /// <summary>For the host only: tells the guest's game to load the duel sent last.</summary>
         public void SendStart()
         {
+            PeerSuggestion = new Suggestion(); // Too late for it.
             Send(Kind.Start, new byte[0]);
+        }
+
+        /// <summary>For the guest only: asks the host to play this instead.</summary>
+        public void SendSuggestion(Suggestion suggestion)
+        {
+            MySuggestion = suggestion;
+            Send(Kind.Suggestion, suggestion.Pack());
+        }
+
+        /// <summary>For the host only.</summary>
+        public void AnswerSuggestion(bool accepted)
+        {
+            PeerSuggestion = new Suggestion();
+            Send(Kind.Answer, BitConverter.GetBytes(accepted));
+        }
+
+        /// <summary>For the guest: whether the host answered since the last call, and how.</summary>
+        public bool TryTakeAnswer(out bool accepted)
+        {
+            accepted = answer == true;
+            bool answered = answer != null;
+            answer = null;
+            return answered;
         }
 
         /// <summary>For the guest: whether the host started a duel since the last call, and which.</summary>
@@ -368,6 +399,7 @@ namespace CWMultiplayer.Net
                 case Kind.WeaponGone:
                 case Kind.Countermeasure:
                 case Kind.Damage:
+                case Kind.Marker:
                     CombatEvent e = CombatEvent.Unpack(kind, body);
                     if (events.Count >= MaxEvents)
                     {
@@ -386,8 +418,28 @@ namespace CWMultiplayer.Net
                     {
                         throw new ProtocolException("unexpected start message");
                     }
+                    MySuggestion = new Suggestion();
                     startAsked = true;
                     startedBattle = PeerLobby.Battle;
+                    break;
+                case Kind.Suggestion:
+                    if (!isHost)
+                    {
+                        throw new ProtocolException("only the guest makes suggestions");
+                    }
+                    PeerSuggestion = Suggestion.Unpack(body);
+                    break;
+                case Kind.Answer:
+                    if (isHost || body.Length != 1)
+                    {
+                        throw new ProtocolException("unexpected answer");
+                    }
+                    bool accepted = Wire.YesNo(body, 0);
+                    if (MySuggestion.Map != 0)
+                    {
+                        answer = accepted;
+                        MySuggestion = new Suggestion();
+                    }
                     break;
                 case Kind.Ping:
                     break;

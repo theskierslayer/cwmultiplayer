@@ -157,10 +157,16 @@ namespace CWMultiplayer.Net
         }
     }
 
+    /// <summary>What a player suggests with a marker on the map.</summary>
+    public enum Idea : byte
+    {
+        GoHere, Attack, WatchOut,
+    }
+
     /// <summary>Something that happens once, as opposed to the positions that are sent all the time.</summary>
     public struct CombatEvent
     {
-        /// <summary>WeaponGone, Countermeasure or Damage. It says which fields below are used.</summary>
+        /// <summary>WeaponGone, Countermeasure, Damage or Marker. It says which fields below are used.</summary>
         public Kind Kind;
 
         // WeaponGone: the receiver's own weapon ended in the sender's game.
@@ -175,6 +181,10 @@ namespace CWMultiplayer.Net
         public float Damage;
         public bool Sinking;
 
+        // Marker: the sender suggests this for the place at X and Z.
+        public Idea Idea;
+        public byte Enemy; // Place in the battle's list of enemies, from 1. 0 if it is about no enemy.
+
         public byte[] Pack()
         {
             switch (Kind)
@@ -184,6 +194,8 @@ namespace CWMultiplayer.Net
                 case Kind.Countermeasure:
                     return Wire.Join(BitConverter.GetBytes(Type), BitConverter.GetBytes(X), BitConverter.GetBytes(Y),
                         BitConverter.GetBytes(Z));
+                case Kind.Marker:
+                    return Wire.Join(new[] { (byte)Idea, Enemy }, BitConverter.GetBytes(X), BitConverter.GetBytes(Z));
                 default:
                     return Wire.Join(BitConverter.GetBytes(Damage), BitConverter.GetBytes(Sinking));
             }
@@ -193,7 +205,7 @@ namespace CWMultiplayer.Net
         {
             CombatEvent e = new CombatEvent();
             e.Kind = kind;
-            int size = kind == Kind.WeaponGone ? 3 : kind == Kind.Countermeasure ? 14 : 5;
+            int size = kind == Kind.WeaponGone ? 3 : kind == Kind.Countermeasure ? 14 : kind == Kind.Marker ? 10 : 5;
             if (body.Length != size)
             {
                 throw new ProtocolException("combat message has the wrong size");
@@ -209,6 +221,16 @@ namespace CWMultiplayer.Net
                     e.X = Wire.Number(body, 2, -5000f, 5000f);
                     e.Y = Wire.Number(body, 6, 900f, 1001f);
                     e.Z = Wire.Number(body, 10, -5000f, 5000f);
+                    break;
+                case Kind.Marker:
+                    e.Idea = (Idea)body[0];
+                    e.Enemy = body[1];
+                    if (e.Idea > Idea.WatchOut || e.Enemy > BattleSettings.MaxEnemies)
+                    {
+                        throw new ProtocolException("marker has a value out of range");
+                    }
+                    e.X = Wire.Number(body, 2, -5000f, 5000f);
+                    e.Z = Wire.Number(body, 6, -5000f, 5000f);
                     break;
                 default:
                     e.Damage = Wire.Number(body, 0, 0f, 1f);

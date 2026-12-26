@@ -27,6 +27,8 @@ namespace CWMultiplayer.Game
         private static bool shared; // The two games have begun to divide the enemies.
         private static int count;
 
+        internal static int Count { get { return Enemies.Count; } }
+
         internal static bool Any { get { return Enemies.Count > 0; } }
 
         internal static bool AllSunk { get { return Any && Enemies.TrueForAll(enemy => enemy.Puppet.Body.isSinking); } }
