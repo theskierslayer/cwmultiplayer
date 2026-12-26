@@ -547,9 +547,9 @@ namespace CWMultiplayer.Game
         {
             Log.Error("the session caused an error: " + problem);
             RemoteSub.Forget();
-            EnemySubs.TakeAll();
-            Leave();
+            Leave(); // Before the enemies, because they may be what is broken.
             report("The session was closed because of an error.");
+            EnemySubs.TakeAll();
         }
 
         private void Exchange()

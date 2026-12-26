@@ -19,22 +19,18 @@ The mod is C#, which checks every array access; the only direct memory use is th
 |---|---|---|---|---|
 | 1 | Medium | A stranger who found the open port could hold all four waiting places, which kept friends out, Steam friends included. | 16 places, at most 4 per address, and separate places for Steam. | `SilentVisitors` |
 | 2 | Medium | The Steam lobby was open to all of the host's Steam friends, so an uninvited one could take the seat. | The lobby is by invitation only. | None: needs Steam |
-| 3 | Medium | The DotMod installer checked one of the two program files, and only after writing everything. | Every program file is checked before anything is written, and unknown ones are refused. | By hand, see below |
+| 3 | Medium | The DotMod installer checked one of the two program files, and only after writing everything. | Every program file is checked before anything is written, and unknown ones are refused. | `BadDownloads` |
 | 4 | Low | Each refused connection wrote a line to the log and covered the message on screen, without limit. | After 20, one line per 10 seconds. A friend joining has its own allowance. | `ConnectionFlood` |
 | 5 | Low | A device on the home network could answer the router search with text that kept a processor core busy for a long time. | The answer is read in one pass. | `SlowRouterAnswer` |
 | 6 | Low | Positions travelled readably over direct connections. | Everything after the introduction is encrypted. | `Hidden` |
 | 7 | Low | Connections were accepted without limit within one frame, and one that broke at the wrong moment could interrupt the mod's update. | At most 8 per frame, and such errors are handled. | `ConnectionFlood` |
 | 8 | Low | A join code could name an address that is not a single PC, such as a broadcast address. | Refused. | `JoinCodes` |
-| 9 | Low | The scripts looked for PowerShell and curl by name, so a planted copy could run instead. Removing DotMod could follow a folder link. | Full Windows paths, HTTPS only, and links are refused. | Links by hand, see below |
+| 9 | Low | The old scripts looked for PowerShell and curl by name, so a planted copy could run instead. Removing DotMod could follow a folder link. | The scripts are gone. The installer starts only itself, as administrator, and only if the player agrees. It refuses links. | `Links` |
 | 10 | Low | Sending through Steam after it was shut down could crash the game while quitting. | Refused. | None: needs Steam |
 
 Commit d124c73 fixed one more: a friend could send an engine order that the game does not have, which can cause errors inside it.
 
 `HostileFriend` also sends random content in every kind of message from a friend who has the right code.
-
-The DotMod script was run by hand against a small made-up game folder and download, in PowerShell 7.4 on Linux. Installing
-and removing work. A changed program file, an extra one, a path that leaves the game folder and a linked folder are all refused.
-The .bat files, the download step and Windows PowerShell 5.1 have not been tried.
 
 ## Two-player campaign, version 0.11.0
 
@@ -49,8 +45,17 @@ Fixed there, from this audit:
 
 ## Installer, version 0.12.0
 
-One program in `installer` replaces the DotMod scripts, and keeps their checks. Not reviewed by this audit yet.
-`tests/InstallerTests.cs` covers changed and unknown program files, paths that leave the game folder, and folder links.
+One program in `installer` replaces the DotMod scripts. It was reviewed at commit da1818a, together with the build script and
+the log switch. The build accepts BepInEx and `steam_api.dll` only with the right SHA-256.
+
+| Risk | Problem | Fix | Test |
+|---|---|---|---|
+| Medium | A tampered DotMod download could hide a program behind a name such as `evil.dll/.`, which Windows turns into `evil.dll`. The download comes over HTTPS from a fixed version, so an attacker would first have to get past that. | Every part of the path is checked. | `BadDownloads` |
+| Low | A link planted in the game folder under the name of a temporary file could send a new file to another place. | What is there is deleted first, and the file must be new. | `Links` |
+| Low | The new error handling in the mod handled the enemies before it closed the session, so a broken enemy could keep the session open. | The session is closed first. | None: needs the game |
+
+The installer has not run on Windows yet. It is not signed, so Windows may warn about an unknown publisher. Only get it from the
+project's own page. DotMod's data files, which cannot run code, are counted but not compared one by one.
 
 ## Known limits
 

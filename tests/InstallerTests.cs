@@ -145,6 +145,11 @@ internal static class InstallerTests
             Refused(() => New().Expand(Zip(name, "bad")), "");
             Check(Listing() == before && Text(Code) == Plain, "nothing changed by " + name);
         }
+        // These end in something harmless, but Windows makes a program out of them.
+        foreach (string name in new[] { "Managed/evil.dll/.", "Managed/evil.dll/x/..", "Managed/evil.dll/ ", "Managed/evil.dll\\.", "Managed/evil.dll. ./." })
+        {
+            Refused(() => New().Expand(Zip(name, "bad")), "not the checked one");
+        }
         Refused(() => New().Expand(Zip("one.txt", "1", "two.txt", "2")), "files instead of");
         Refused(() => New().Expand(Zip("one.txt", "1", CodeText: "other code")), "not the checked one");
         Refused(() => New().Expand(new MemoryStream(new byte[100])), "damaged");
@@ -183,6 +188,14 @@ internal static class InstallerTests
             }
             Refused(() => Mod(true).Remove(), "is a link");
             Refused(() => game.DeleteFolder("BepInEx/linked"), "is a link");
+            using (System.Diagnostics.Process link = System.Diagnostics.Process.Start("/bin/ln",
+                "-s \"" + outside + "/precious.txt\" \"" + game.At("new.txt.cwmp-new") + "\""))
+            {
+                link.WaitForExit();
+            }
+            game.Write("new.txt", new MemoryStream(Encoding.ASCII.GetBytes("new")));
+            Check(Text("new.txt") == "new" && File.ReadAllText(Path.Combine(outside, "precious.txt")) == "keep",
+                "a planted link does not redirect a new file");
             Check(File.Exists(Path.Combine(outside, "precious.txt")), "the other folder is untouched");
         }
         finally
