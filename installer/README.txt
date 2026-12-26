@@ -29,6 +29,14 @@ DEPTHS
 A warning shows below test depth, and an alarm sounds when the hull is close to being crushed. The depths follow
 published figures. Real limits are secret, so these are estimates.
 
+SUBMARINES FROM ANOTHER MOD
+A mod for the plain game that goes into StreamingAssets\override stops DotMod with an error. To use both, install
+DotMod, put that mod's override folder in place, and run this installer. It adds the mod's new submarines to DotMod,
+with their weapons and sensors. They are in the duel maker and on the first map of the mission editor. The rest of
+that mod stays out, because it clashes with DotMod: campaigns, missions, screens, music, surface ships and changes to
+things DotMod has too. Your friend needs the same two mods and has to run this installer as well. The whole mod is
+kept in the folder CWMultiplayer-Backup, and comes back when you remove DotMod with this installer.
+
 PROBLEMS
 The dev version writes what happens to BepInEx\LogOutput.log in the Cold Waters folder. Send that file when
 something goes wrong. It holds player names and what happened in the game. The public version writes no log.
