@@ -12,7 +12,7 @@ namespace CWMultiplayer.Probe
     /// Early test version: two players can meet in a session and fight in the same mission. Each still
     /// rolls its own weather and sonar conditions, and sees the friend as the mission's enemy sub class.
     /// </summary>
-    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.5.1")]
+    [BepInPlugin("theskierslayer.cwmultiplayer.probe", "CW Multiplayer Probe", "0.6.0")]
     public class ProbePlugin : BaseUnityPlugin
     {
         internal static ManualLogSource Log;
@@ -23,6 +23,7 @@ namespace CWMultiplayer.Probe
 
         private SteamFriends steam;
         private MainMenu menu;
+        private DepthAlarm alarm;
         private string message = string.Empty;
         private float messageUntil;
         private float nextLog;
@@ -39,6 +40,7 @@ namespace CWMultiplayer.Probe
             steam = new SteamFriends(Show, () => Time.realtimeSinceStartup);
             Match = new Multiplayer(Show, steam);
             menu = new MainMenu(Match, () => message);
+            alarm = new DepthAlarm(gameObject);
             int failed = Hooks.Install(new Harmony("theskierslayer.cwmultiplayer.probe"), Log.LogInfo, Log.LogError);
             Log.LogInfo(failed == 0 ? "MOD READY" : "MOD LOADED WITH " + failed + " FAILED HOOKS");
             try
@@ -61,6 +63,7 @@ namespace CWMultiplayer.Probe
         private void OnGUI()
         {
             menu.Draw();
+            alarm.Draw();
             if (Time.realtimeSinceStartup < messageUntil)
             {
                 GUI.Box(new Rect(10f, 10f, 720f, 26f), message);
@@ -79,6 +82,7 @@ namespace CWMultiplayer.Probe
             steam.Update();
             Match.Update();
             menu.Update();
+            alarm.Update();
             if (Time.realtimeSinceStartup >= nextLog)
             {
                 nextLog = Time.realtimeSinceStartup + LogSeconds;

@@ -29,7 +29,10 @@ namespace CWMultiplayer.Net
         private const float NoisemakerDistance = 10f;
         private const double NoisemakerSeconds = 30;
 
+        private const double ReadySeconds = 2;
+
         private readonly Session session;
+        private readonly Lobby lobby = new Lobby(false);
         private readonly Func<double> clock;
         private readonly Func<int> torpedoType;
         private readonly Func<int> noisemakerType;
@@ -37,6 +40,8 @@ namespace CWMultiplayer.Net
         private readonly List<ushort> resolved = new List<ushort>(); // Weapons that already hit it.
         private int mission;
         private int stateCount;
+        private int offered;
+        private double offeredAt;
         private double lastStep;
         private double patrol;
         private double nextShot;
@@ -73,6 +78,7 @@ namespace CWMultiplayer.Net
                 return;
             }
             double now = clock();
+            WaitInLobby(now);
             if (session.PeerMission != mission)
             {
                 mission = session.PeerMission;
@@ -119,6 +125,18 @@ namespace CWMultiplayer.Net
         public void Stop()
         {
             session.Leave();
+        }
+
+        private void WaitInLobby(double now)
+        {
+            lobby.Update(session, session.PeerMission == 0);
+            if (lobby.Mine.Mission != offered)
+            {
+                offered = lobby.Mine.Mission;
+                offeredAt = now;
+            }
+            lobby.SetReady(now - offeredAt >= ReadySeconds);
+            lobby.TakeStart(); // Nothing to load: it appears when the host's game is in the mission.
         }
 
         private void Appear(SubState other)

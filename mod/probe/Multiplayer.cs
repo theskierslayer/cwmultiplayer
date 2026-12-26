@@ -27,6 +27,7 @@ namespace CWMultiplayer.Probe
         private Session joined;
         private SimulatedFriend simulated;
         private Session announcedTo;
+        private Lobby lobby = new Lobby(true);
         private bool wasBackground;
         private int mission;
         private int warnedMission;
@@ -63,6 +64,11 @@ namespace CWMultiplayer.Probe
         internal bool Simulating { get { return simulated != null; } }
 
         internal bool SteamReady { get { return steam.Ready; } }
+
+        internal Lobby Lobby { get { return lobby; } }
+
+        /// <summary>Whether the player is looking at the multiplayer page. The page keeps this up to date.</summary>
+        internal bool PageOpen { get; set; }
 
         /// <summary>The other player, or null while there is none.</summary>
         internal Session Friend
@@ -110,6 +116,7 @@ namespace CWMultiplayer.Probe
             Leave();
             secret = Wire.RandomBytes(JoinCode.SecretSize);
             hosted = new HostedSession(PreferredPort, secret, me, Clock, report);
+            lobby = new Lobby(true);
             opener = hosted.Port == 0 ? null : new PortOpener(hosted.Port);
             steam.Host(secret);
             Begin();
@@ -244,7 +251,7 @@ namespace CWMultiplayer.Probe
                     simulated = null;
                 }
             }
-            if (mission != 0 && BackInMenu())
+            if (mission != 0 && (PageOpen || BackInMenu()))
             {
                 mission = 0;
                 RemoteSub.Forget();
@@ -252,6 +259,43 @@ namespace CWMultiplayer.Probe
                 announcedTo = null; // Tells the friend.
             }
             Exchange();
+            Gather();
+        }
+
+        private void Gather()
+        {
+            Session friend = Friend;
+            lobby.Update(friend, PageOpen);
+            if (friend != null && hosted != null && lobby.Mine.Mission == 0 && PageOpen && Missions.All.Count > 0)
+            {
+                lobby.PickMission(Missions.All[0].Number);
+            }
+            if (lobby.TakeStart())
+            {
+                Load();
+            }
+        }
+
+        /// <summary>The host's start button.</summary>
+        internal void StartGame()
+        {
+            if (lobby.Start())
+            {
+                Load();
+            }
+        }
+
+        private void Load()
+        {
+            Missions.Entry chosen = Missions.Find(lobby.Mine.Mission);
+            if (chosen == null)
+            {
+                report("Your game does not have the mission the host picked.");
+                return;
+            }
+            PageOpen = false;
+            report("Starting " + chosen.Name + ".");
+            Missions.Start(chosen, lobby.Mine.Sub);
         }
 
         /// <summary>Moves the friend's sub. Runs with the game's own movement.</summary>
@@ -391,6 +435,7 @@ namespace CWMultiplayer.Probe
             }
             LeaveSession(); // But not the Steam lobby, which is where this link may come from.
             joined = new Session(link, false, key, me, Clock);
+            lobby = new Lobby(false);
             Begin();
             report("Connecting to the host");
         }

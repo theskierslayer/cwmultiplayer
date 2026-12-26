@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CWMultiplayer.Net;
 using UnityEngine;
 using UnityEngine.UI;
@@ -15,7 +16,8 @@ namespace CWMultiplayer.Probe
         private readonly Multiplayer match;
         private readonly Func<string> status;
         private GameObject builtFor;
-        private bool open;
+        private bool wasShown;
+        private bool wasInSession;
         private string codeToJoin = string.Empty;
         private string publicAddress = string.Empty;
         private string code = string.Empty;
@@ -34,19 +36,31 @@ namespace CWMultiplayer.Probe
         internal void Update()
         {
             UIFunctions ui = UIFunctions.globaluifunctions;
-            if (ui == null || ui.menuSystem == null || ui.menuSystem.Length == 0 || ui.menuSystem[0] == null
-                || ui.menuSystem[0] == builtFor)
+            if (ui == null || ui.menuSystem == null || ui.menuSystem.Length == 0 || ui.menuSystem[0] == null)
             {
                 return;
             }
-            builtFor = ui.menuSystem[0];
-            open = false;
-            AddEntry(builtFor.transform);
+            if (ui.menuSystem[0] != builtFor)
+            {
+                builtFor = ui.menuSystem[0];
+                match.PageOpen = wasShown = false;
+                AddEntry(builtFor.transform);
+            }
+            // Back from a mission, or just accepted an invite: go to the lobby without being asked.
+            bool shown = builtFor.activeInHierarchy;
+            bool inSession = match.Friend != null || match.Joining;
+            if (shown && inSession && (!wasShown || !wasInSession))
+            {
+                Open();
+                shown = false;
+            }
+            wasShown = shown;
+            wasInSession = inSession;
         }
 
         internal void Draw()
         {
-            if (!open || builtFor == null)
+            if (!match.PageOpen || builtFor == null)
             {
                 return;
             }
@@ -54,7 +68,7 @@ namespace CWMultiplayer.Probe
             float scale = Screen.height / DesignHeight;
             GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
             float width = Screen.width / scale;
-            GUILayout.BeginArea(new Rect((width - 520f) / 2f, 150f, 520f, 430f), "Multiplayer (test version)", GUI.skin.window);
+            GUILayout.BeginArea(new Rect((width - 560f) / 2f, 130f, 560f, 470f), "Multiplayer (test version)", GUI.skin.window);
             GUILayout.Space(10f);
             if (match.Friend != null)
             {
@@ -170,12 +184,91 @@ namespace CWMultiplayer.Probe
 
         private void DrawConnected()
         {
-            GUILayout.Label("Connected to " + match.Friend.Peer.Name + ".");
-            GUILayout.Label("Now press Back, and both of you start the same Single Mission, for example The Duel. "
-                + "Your friend's sub takes the place of the enemy sub.");
+            Lobby lobby = match.Lobby;
+            LobbyState mine = lobby.Mine;
+            LobbyState theirs = match.Friend.PeerLobby;
+            Missions.Entry mission = Missions.Find(mine.Mission);
+            GUILayout.Label("LOBBY");
+            GUILayout.Box("You" + (match.Hosting ? " (host)" : "") + ": " + Status(mission, mine));
+            GUILayout.Box(match.Friend.Peer.Name + (match.Hosting ? "" : " (host)") + ": "
+                + (match.Friend.PeerMission != 0 ? "in a mission" : Status(mission, theirs)));
+            GUILayout.Space(8f);
+            if (mission != null)
+            {
+                DrawChoices(lobby, mission, mine);
+            }
+            else
+            {
+                GUILayout.Label(match.Hosting ? "No single mission here suits two players."
+                    : "Waiting for the host to pick a mission.");
+            }
+            GUILayout.Space(8f);
+            if (match.Hosting)
+            {
+                GUI.enabled = lobby.CanStart && match.Friend.PeerMission == 0;
+                if (GUILayout.Button(GUI.enabled ? "Start game" : "Start game (waiting for "
+                    + match.Friend.Peer.Name + " to be ready)", GUILayout.Height(36f)))
+                {
+                    match.StartGame();
+                }
+                GUI.enabled = true;
+            }
+            else
+            {
+                GUI.enabled = mission != null;
+                if (GUILayout.Button(mine.Ready ? "Not ready" : "Ready", GUILayout.Height(36f)))
+                {
+                    lobby.SetReady(!mine.Ready);
+                }
+                GUI.enabled = true;
+            }
+            GUILayout.Space(8f);
             GUILayout.Label("Torpedoes, noisemakers, active sonar and damage are shared. Not shared yet: missiles, weather "
                 + "and the kind of sub you see.");
             DrawLeave("Leave session");
+        }
+
+        private void DrawChoices(Lobby lobby, Missions.Entry mission, LobbyState mine)
+        {
+            List<Missions.Entry> all = Missions.All;
+            int place = all.IndexOf(mission);
+            int picked = DrawPicker("Mission", mission.Name, place, all.Count, match.Hosting);
+            if (picked != place)
+            {
+                lobby.PickMission(all[picked].Number);
+                return;
+            }
+            int sub = DrawPicker("Your sub", mission.SubName(mine.Sub), mine.Sub, mission.Subs.Length, true);
+            if (sub != mine.Sub)
+            {
+                lobby.PickSub(sub);
+            }
+        }
+
+        /// <summary>A line with arrows on both sides of a choice. Returns the place after a click.</summary>
+        private static int DrawPicker(string label, string choice, int place, int count, bool allowed)
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label(label, GUILayout.Width(80f));
+            GUI.enabled = allowed && count > 1;
+            if (GUILayout.Button("<", GUILayout.Width(36f)))
+            {
+                place = (place + count - 1) % count;
+            }
+            GUILayout.Box(choice, GUILayout.Width(340f));
+            if (GUILayout.Button(">", GUILayout.Width(36f)))
+            {
+                place = (place + 1) % count;
+            }
+            GUI.enabled = true;
+            GUILayout.EndHorizontal();
+            return place;
+        }
+
+        private static string Status(Missions.Entry mission, LobbyState state)
+        {
+            string sub = mission == null || state.Mission != mission.Number ? "" : mission.SubName(state.Sub) + ", ";
+            return sub + (state.Ready ? "ready" : "not ready");
         }
 
         private void DrawLeave(string label)
@@ -189,15 +282,16 @@ namespace CWMultiplayer.Probe
 
         private void Open()
         {
-            open = true;
+            match.PageOpen = true;
             // Hidden so that clicks on our page cannot also press a game button behind it.
             builtFor.SetActive(false);
         }
 
         private void Close()
         {
-            open = false;
+            match.PageOpen = false;
             builtFor.SetActive(true);
+            wasShown = true; // The player chose to leave the lobby, so do not open it again.
         }
 
         private void AddEntry(Transform menu)

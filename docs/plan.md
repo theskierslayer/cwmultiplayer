@@ -92,4 +92,6 @@ Known limit: each game must know where the other sub is in order to run its sona
 3. **Make it a fight.** Torpedoes, noisemakers, active sonar, damage, win and loss are built and
    pass the tests outside the game; still to prove in the game. Next: missiles, one shared weather and sonar layer, and
    the friend's own sub class.
+   A lobby where the host picks the mission and starts it for both is built too. Next after that: a duel maker with a
+   map and a sub for each player.
 4. **Easy install.** One installer that finds the Steam folder, adds the mod, works with or without DotMod, and can remove everything.

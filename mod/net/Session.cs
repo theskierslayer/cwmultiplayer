@@ -29,6 +29,7 @@ namespace CWMultiplayer.Net
         private readonly byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
         private readonly double started;
         private readonly Queue<CombatEvent> events = new Queue<CombatEvent>();
+        private int startRequest;
         private byte[] otherNonce;
         private Channel channel;
         private double lastReceived;
@@ -50,6 +51,8 @@ namespace CWMultiplayer.Net
 
         /// <summary>The mission the other player has loaded, or 0 when they are not in one.</summary>
         public int PeerMission { get; private set; }
+
+        public LobbyState PeerLobby { get; private set; }
 
         public SubState PeerState { get; private set; }
 
@@ -122,6 +125,25 @@ namespace CWMultiplayer.Net
         public void SendMission(int mission)
         {
             Send(Kind.Mission, BitConverter.GetBytes(mission));
+        }
+
+        public void SendLobby(LobbyState state)
+        {
+            Send(Kind.Lobby, state.Pack());
+        }
+
+        /// <summary>For the host only: tells the guest's game to load the mission.</summary>
+        public void SendStart(int mission)
+        {
+            Send(Kind.Start, BitConverter.GetBytes((ushort)mission));
+        }
+
+        /// <summary>For the guest: whether the host started a mission since the last call.</summary>
+        public bool TryTakeStart(out int mission)
+        {
+            mission = startRequest;
+            startRequest = 0;
+            return mission != 0;
         }
 
         public void SendState(SubState state)
@@ -305,6 +327,16 @@ namespace CWMultiplayer.Net
                     {
                         events.Enqueue(e);
                     }
+                    break;
+                case Kind.Lobby:
+                    PeerLobby = LobbyState.Unpack(body);
+                    break;
+                case Kind.Start:
+                    if (isHost || body.Length != 2)
+                    {
+                        throw new ProtocolException("unexpected start message");
+                    }
+                    startRequest = BitConverter.ToUInt16(body, 0);
                     break;
                 case Kind.Ping:
                     break;

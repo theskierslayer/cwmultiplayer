@@ -27,7 +27,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Refusals, SilentVisitors, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             FileHash, RouterOpens, RouterProblems, PublicAddresses,
         })
@@ -259,6 +259,67 @@ internal static class NetTests
         }
         Check(Until(() => host.Guest == null, host.Update) && Log.Exists(l => l.Contains("too many events")), "bounded");
         host.Stop();
+    }
+
+    private static void LobbyStarts()
+    {
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        Lobby a = new Lobby(true), b = new Lobby(false);
+        Action both = () => { host.Update(); guest.Update(); a.Update(host.Guest, true); b.Update(guest, true); };
+        b.SetReady(true);
+        Check(!b.Mine.Ready, "nothing to be ready for");
+        a.PickMission(2);
+        a.PickSub(3);
+        Check(Until(() => b.Mine.Mission == 2 && guest.PeerLobby.Sub == 3, both), "guest sees the choice");
+        Check(!a.CanStart && !a.Start(), "guest is not ready");
+        b.PickSub(1);
+        b.SetReady(true);
+        Check(Until(() => a.CanStart, both) && host.Guest.PeerLobby.Sub == 1, "guest is ready");
+        a.PickMission(5);
+        Check(!a.CanStart, "ready for another mission");
+        Check(Until(() => b.Mine.Mission == 5, both) && !b.Mine.Ready && b.Mine.Sub == 0, "has to agree again");
+        b.SetReady(true);
+        Check(Until(() => a.CanStart, both), "ready again");
+        Check(a.Start(), "start");
+        Check(Until(() => b.TakeStart(), both), "guest starts");
+        Check(!b.TakeStart(), "only once");
+        host.Stop();
+
+        // The simulated friend gets ready by itself, and not while a mission runs.
+        host = Host();
+        SimulatedFriend friend = new SimulatedFriend(host.Port, Secret, Player("Frank"), () => now, () => -1, () => -1);
+        a = new Lobby(true);
+        a.PickMission(2);
+        Check(Until(() => a.CanStart, () => now += 0.1, host.Update, friend.Update, () => a.Update(host.Guest, true)),
+            "simulated friend is ready");
+        host.Guest.SendMission(6);
+        Check(Until(() => !a.CanStart, host.Update, friend.Update, () => a.Update(host.Guest, true)), "busy");
+        host.Stop();
+    }
+
+    private static void LobbyRefuses()
+    {
+        // A start the guest has not agreed to does nothing, and a guest cannot start anything.
+        HostedSession host = Host();
+        Session guest = Joined(host);
+        Lobby b = new Lobby(false);
+        host.Guest.SendLobby(new LobbyState { Mission = 2 });
+        host.Guest.SendStart(2);
+        host.Guest.SendLobby(new LobbyState { Mission = 3 });
+        Check(Until(() => guest.PeerLobby.Mission == 3, guest.Update), "arrives");
+        b.Update(guest, true);
+        Check(!b.TakeStart(), "not ready");
+        b.SetReady(true);
+        host.Guest.SendStart(2);
+        host.Guest.SendLobby(new LobbyState { Mission = 3, Sub = 1 });
+        Check(Until(() => guest.PeerLobby.Sub == 1, guest.Update), "arrives");
+        Check(!b.TakeStart(), "another mission than agreed");
+        guest.SendStart(3);
+        Check(Until(() => host.Guest == null, host.Update) && Log.Exists(l => l.Contains("unexpected start")), "guest start");
+        host.Stop();
+        Refused(() => LobbyState.Unpack(new byte[3]));
+        Refused(() => LobbyState.Unpack(new byte[] { 1, 0, 0, 2 }));
     }
 
     private static void BadCombat()
