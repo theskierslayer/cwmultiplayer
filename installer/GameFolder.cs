@@ -184,6 +184,7 @@ namespace CWMultiplayer.Setup
             string path = At(name.TrimEnd('/'));
             if (Directory.Exists(path) && Directory.GetFileSystemEntries(path).Length == 0)
             {
+                RefuseLinks(path);
                 Directory.Delete(path);
             }
         }

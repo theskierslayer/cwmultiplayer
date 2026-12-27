@@ -34,7 +34,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Modpacks, Refusals, Reconnects, ReconnectsThroughSteam, ReconnectTooLate, ReconnectImpostor, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Modpacks, Refusals, Reconnects, ReconnectsThroughSteam, ReconnectTooLate, ReconnectImpostor, ReconnectFlood, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
@@ -781,6 +781,34 @@ internal static class NetTests
         raw.Send(Wire.Message(Kind.Join, Wire.RandomBytes(Wire.ProofSize), Wire.Slice(join, 1, join.Length - 1)));
         Check(Until(() => Log.Exists(l => l.Contains("too late")), host.Update), "refused");
         Check(host.Guest == seat && !seat.Reconnecting, "the player keeps the seat");
+        host.Stop();
+    }
+
+    /// <summary>A friend who drops and takes back the seat all the time cannot pile up connections or messages.</summary>
+    private static void ReconnectFlood()
+    {
+        HostedSession host = Host();
+        byte[] key = Wire.Key(Secret), resumeKey = null;
+        List<Raw> raws = new List<Raw>(); // Kept, so that none of them is closed.
+        int rounds = 0;
+        for (; rounds < 100 && (rounds == 0 || host.Guest != null); rounds++)
+        {
+            Raw raw = new Raw(host);
+            raws.Add(raw);
+            byte[] nonce = Wire.RandomBytes(32), buffer = new byte[1024];
+            raw.Send(Wire.PackHello(nonce));
+            Check(Until(() => raw.Socket.Available >= 35, host.Update), "challenge");
+            raw.Socket.Receive(buffer, 35, SocketFlags.None);
+            byte[] hostNonce = Wire.Slice(buffer, 3, 32);
+            byte[] join = Wire.PackIdentity(Kind.Join, Player("Bad"), key, hostNonce, nonce);
+            byte[] proof = resumeKey == null ? new byte[32] : Wire.Mac(resumeKey, "resume", hostNonce, nonce);
+            resumeKey = resumeKey ?? Wire.Mac(key, "resume key", hostNonce, nonce);
+            raw.Send(Wire.Message(Kind.Join, proof, Wire.Slice(join, 1, join.Length - 1)));
+            Check(Until(() => raw.Socket.Available > 0, host.Update), "answer");
+            raw.Send(Wire.PackHello(nonce)); // Starts anew on the link that has the seat.
+            Until(() => host.Guest == null || host.Guest.Reconnecting, host.Update);
+        }
+        Check(rounds > 5 && rounds < 20, "is dropped after a few times, was " + rounds);
         host.Stop();
     }
 
