@@ -21,6 +21,7 @@ namespace CWMultiplayer.Net
         private const double RedialSeconds = 3;  // Steam needs two of these to forget the old connection.
         private const double AttemptSeconds = 10;
         private const int MaxKept = 1000;
+        private const double MaxResumes = 10; // At once. After that, one in RedialSeconds.
         private const double PingSeconds = 2;
         private const int MaxEvents = 200;
         private const int MessagesPerUpdate = 200;
@@ -41,6 +42,8 @@ namespace CWMultiplayer.Net
         private Session attempt;
         private double lostAt;
         private double nextAttempt;
+        private double resumes = MaxResumes;
+        private double resumedAt;
         private uint confirmed; // How many of the messages that are kept the other side has.
         private uint keptReceived;
         private bool awaitingCount; // After a reconnect, until the other side says what it has.
@@ -262,6 +265,17 @@ namespace CWMultiplayer.Net
         /// <summary>Carries on over the link of another session, which has done its handshake.</summary>
         internal void TakeOver(Session other)
         {
+            // Each time costs a connection, a line in the log and all the kept messages.
+            double now = clock();
+            resumes = Math.Min(MaxResumes, resumes + (now - resumedAt) / RedialSeconds);
+            resumedAt = now;
+            if (resumes < 1)
+            {
+                End("The connection to " + Peer.Name + " was lost too often.");
+                other.End(CloseReason);
+                return;
+            }
+            resumes -= 1;
             if (link != null && link != other.link)
             {
                 link.Close(); // This side had not noticed yet that it was lost.
@@ -269,7 +283,7 @@ namespace CWMultiplayer.Net
             link = other.link;
             channel = other.channel;
             attempt = null;
-            lastReceived = clock();
+            lastReceived = now;
             awaitingCount = true;
             Ping();
         }
