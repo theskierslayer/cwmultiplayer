@@ -151,6 +151,10 @@ namespace CWMultiplayer.Setup
             Set(lines, "Preloader.Entrypoint", "Method", ".cctor");
             Set(lines, "Logging.Console", "Enabled", "false");
             Set(lines, "Logging.Disk", "Enabled", logging ? "true" : "false");
+            // A few lines at startup still go to the game's own output_log.txt. BepInEx has no setting for those.
+            Set(lines, "Logging.Console", "LogLevels", logging ? "Fatal, Error, Warning, Message, Info" : "None");
+            Set(lines, "Logging", "UnityLogListening", logging ? "true" : "false");
+            Set(lines, "Harmony.Logger", "LogChannels", logging ? "Warn, Error" : "None");
             if (logging)
             {
                 Set(lines, "Logging.Disk", "LogLevels", "All");

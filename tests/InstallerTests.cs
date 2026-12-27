@@ -57,7 +57,10 @@ internal static class InstallerTests
         Mod(true).Install();
         Check(Text(Plugin) == "new mod" && Text("winhttp.dll") == "loader", "files are there");
         Check(Text("BepInEx/config/BepInEx.cfg").Contains("Type = MonoBehaviour"), "entry point is set");
+        string loud = Text("BepInEx/config/BepInEx.cfg");
         Mod(false).Install(); // Again, as an update to the public version.
+        Check(Text("BepInEx/config/BepInEx.cfg").Split('\n').Length == loud.Split('\n').Length
+            && Text("BepInEx/config/BepInEx.cfg").Contains("LogLevels = None"), "the public version is quiet");
         Check(Text("BepInEx/config/BepInEx.cfg").Contains("[Logging.Disk]\r\nLogLevels = All\r\nEnabled = false"), "log is off");
         Put("BepInEx/LogOutput.log", "log");
         Put("BepInEx/config/theskierslayer.cwmultiplayer.cfg", "campaign");

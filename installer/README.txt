@@ -47,6 +47,7 @@ which ones are missing, and which ones have a different version.
 PROBLEMS
 The dev version writes what happens to BepInEx\LogOutput.log in the Cold Waters folder. Send that file when
 something goes wrong. It holds player names and what happened in the game. The public version writes no log.
+The game itself always writes output_log.txt, and the loader adds a few lines to it when it starts.
 
 REMOVE
 Run the installer again and press "Remove".
