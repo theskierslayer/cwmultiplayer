@@ -28,7 +28,7 @@ Checked against Steam version 1.15g (Unity 5.4.0f3, 32-bit) and DotMod `main` at
 DotMod replaces the game's `Assembly-CSharp.dll`. If we did that too, only one of the two could be installed.
 We therefore change no game files and attach hooks at run time.
 
-- The installer can add DotMod. It uses one checked commit, backs up the plain code file and can restore it.
+- The installer no longer adds DotMod, because other mods stop it with an error. It offers to remove it instead.
   Do not install older DotMod versions: before 0.4c they held code that could delete the game folder, according to DotMod's release notes.
 - Some functions differ. `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod, so such calls need a small adapter.
 - Both players must run the same game code and data. The host compares them and refuses a mismatch with a clear message.
@@ -102,5 +102,5 @@ Known limit: each game must know where the other sub is in order to run its sona
    A custom campaign can be fought alone or by two players on one side. The game's AI only hunts the player of its own
    game, so each enemy is commanded by one of the two games, which the host decides, and the other game shows it as a
    puppet. Still to prove in the game.
-4. **Easy install.** `installer` builds one program that finds the Steam folder, adds the mod, offers DotMod, and can remove everything.
-   Installing over an older version worked on a real PC with 0.12.2. Installing DotMod and removing are tested outside Windows only.
+4. **Easy install.** `installer` builds one program that finds the Steam folder, adds the mod, offers to remove DotMod, and can remove everything.
+   Installing over an older version worked on a real PC with 0.12.2. Removing, also of DotMod, is tested outside Windows only.

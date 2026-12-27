@@ -1,10 +1,11 @@
 # Network messages
 
-This describes protocol version 10, used since mod version 0.16.0. The code is in `mod/net`: `Wire.cs`, `Modpacks.cs`, `Lobby.cs`, `Combat.cs` and
+This describes protocol version 11, used since mod version 0.17.0. The code is in `mod/net`: `Wire.cs`, `Modpacks.cs`, `Lobby.cs`, `Combat.cs` and
 `Session.cs`. If this page and the code disagree, the code is right, so please correct the page.
 
 - [Transport](#transport)
 - [Joining](#joining)
+- [Reconnecting](#reconnecting)
 - [Protection after joining](#protection-after-joining)
 - [Message types](#message-types)
 - [Limits](#limits)
@@ -32,7 +33,7 @@ The first byte of every message is its type. The guest speaks first.
 |---|---|---|---|
 | 1 | Guest | `Hello` (1) | `CWMP` in ASCII, protocol version (2 bytes), guest nonce (32 bytes) |
 | 2 | Host | `Challenge` (2) | Host nonce (32 bytes) |
-| 3 | Guest | `Join` (3) | Identity and proof |
+| 3 | Guest | `Join` (3) | Resume proof (32 bytes, all zeros for a new player), identity and proof |
 | 4 | Host | `Welcome` (4) | Identity and proof |
 
 Instead of step 2 or 4, the host can send `Reject` (5) with one byte for the reason, and close:
@@ -44,6 +45,7 @@ Instead of step 2 or 4, the host can send `Reject` (5) with one byte for the rea
 | 3 | Other protocol version |
 | 4 | Other game code |
 | 5 | Other game data |
+| 6 | Too late to reconnect |
 
 For reasons 4 and 5, the guest has already proven that it knows the secret. The host's identity and proof then follow the reason, so that both players
 can be told which modpacks differ.
@@ -79,8 +81,26 @@ key   = HMAC(secret, "CWMP session")
 proof = HMAC(key, "Join", "Welcome" or "Reject" | host nonce | guest nonce | identity without the proof)
 ```
 
-The secret itself is never sent over this connection. The host checks, in this order: the proof, whether the seat is free, the game
+The secret itself is never sent over this connection. The host checks, in this order: the proof, the resume proof, whether the seat is free, the game
 code, then the game data. The guest checks the host's proof too.
+
+## Reconnecting
+
+When the connection is lost, the guest calls again and goes through the same steps, with new nonces. The host keeps the seat for 60 seconds. The guest shows that it is the
+same player with the resume proof in its `Join`:
+
+```
+resume key   = HMAC(key, "resume key" | host nonce | guest nonce), with the nonces of the first time
+resume proof = HMAC(resume key, "resume" | host nonce | guest nonce), with the new nonces
+```
+
+- If the resume proof is right, the old session goes on over the new link, with new keys and with counters from 0.
+- If it is neither right nor all zeros, the host answers with reason 6.
+- Through Steam, the new `Hello` can arrive on the link that the host still thinks is fine. The host then treats that link as lost and starts the joining steps on it.
+
+**What is sent again.** Each side counts the messages it has received, except `State`, `Weapons`, `Enemies`, `Ping` and `Leave`, and tells the other side the number in every
+`Ping`. The sender keeps those messages until they are confirmed. Right after a reconnect both sides send a `Ping`, and then everything the other side does not have yet, in the
+old order.
 
 ## Protection after joining
 
@@ -106,7 +126,7 @@ The messages of [joining](#joining) are signed but not encrypted, so names, list
 |---|---|---|---|
 | `Mission` | 10 | When the sender enters or leaves a mission, and on connecting | Mission number (4 bytes). 0 means none, and -1 one that cannot be shared. |
 | `State` | 11 | Every 0.1 s in the same mission | The sender's sub |
-| `Ping` | 12 | After 2 s with nothing sent | Nothing |
+| `Ping` | 12 | Every 2 s, and right after a reconnect | How many messages the sender has received that are [sent again](#reconnecting) if they get lost (4 bytes) |
 | `Leave` | 13 | When the sender leaves the session | Nothing |
 | `Weapons` | 14 | With every `State` | All torpedoes, decoys and missiles that the sender's game steers |
 | `WeaponGone` | 15 | When a weapon of the receiver ends in the sender's game | Weapon ID (2), whether it hit (1) |
@@ -215,7 +235,9 @@ Breaking a limit closes the connection, unless the table says otherwise. Lines i
 | Steam links waiting to finish joining | 4 |
 | New direct connections taken in one frame | 8. The rest wait. |
 | Time to finish joining | 25 s |
-| Silence once connected | 90 s, because loading a mission freezes the game |
+| Silence once connected | 90 s, because loading a mission freezes the game. The guest already tries to reconnect after 20 s. |
+| Time to reconnect | 60 s, with 10 s for each attempt and 3 s between them |
+| Sent messages that wait to be confirmed | 1000 |
 | Messages | 40 a second on average, with 3600 saved up for after a freeze |
 | Combat events waiting to be handled | 200 |
 | Unsent data on a direct connection | 64 KiB |

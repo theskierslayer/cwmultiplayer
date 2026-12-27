@@ -1,7 +1,7 @@
 CW MULTIPLAYER @VERSION@
 
-Multiplayer and a custom campaign for Cold Waters 1.15g on Steam, with or without DotMod 0.4c.
-Both players need the same version of this mod, and both need DotMod or neither.
+Multiplayer and a custom campaign for Cold Waters 1.15g on Steam, also together with other mods.
+Both players need the same version of this mod, and the same other mods.
 
 START
 Start Cold Waters from Steam and press Multiplayer in the main menu. Windows may ask to let the game use the
@@ -29,13 +29,16 @@ DEPTHS
 A warning shows below test depth, and an alarm sounds when the hull is close to being crushed. The depths follow
 published figures. Real limits are secret, so these are estimates.
 
-SUBMARINES FROM ANOTHER MOD
-A mod for the plain game that goes into StreamingAssets\override stops DotMod with an error. To use both, install
-DotMod, put that mod's override folder in place, and run this installer. It adds the mod's new submarines to DotMod,
-with their weapons and sensors. They are in the duel maker and on the first map of the mission editor. The rest of
-that mod stays out, because it clashes with DotMod: campaigns, missions, screens, music, surface ships and changes to
-things DotMod has too. Your friend needs the same two mods and has to run this installer as well. The whole mod is
-kept in the folder CWMultiplayer-Backup, and comes back when you remove DotMod with this installer.
+OTHER MODS
+Mods for the plain game go into ColdWaters_Data\StreamingAssets\override, and work as they are. Their submarines and
+missions are in the lobby too. Your friend needs the same override folder.
+DotMod is different: it replaces the game's own code, and other mods stop it with an error. This installer offers to
+remove DotMod, and puts back a mod that was set aside for it. To play with DotMod after all, clear that box. Then your
+friend needs DotMod too.
+
+WHEN THE CONNECTION IS LOST
+Both games try to reconnect for a minute, and the battle goes on where it was. Until then the other sub waits at its
+last known place. Weapons keep running, and may miss because of it.
 
 WHICH MODPACKS ARE MISSING
 The Multiplayer page lists your modpacks. If a friend cannot join because theirs are not the same, both of you see

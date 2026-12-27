@@ -20,7 +20,7 @@ namespace CWMultiplayer.Net
 
     public enum Refusal : byte
     {
-        None, WrongCode, Full, OtherVersion, OtherGameCode, OtherGameData,
+        None, WrongCode, Full, OtherVersion, OtherGameCode, OtherGameData, TooLate,
     }
 
     /// <summary>What a player must have in common with the other one, plus their name.</summary>
@@ -100,7 +100,7 @@ namespace CWMultiplayer.Net
     /// <summary>Building blocks of the message format. All received bytes are untrusted.</summary>
     public static class Wire
     {
-        public const ushort Version = 10;
+        public const ushort Version = 11;
         public const int MaxMessage = 512;
         public const int NonceSize = 32;
         public const int ProofSize = 32;
@@ -184,6 +184,16 @@ namespace CWMultiplayer.Net
         public static byte[] PackHello(byte[] nonce)
         {
             return Message(Kind.Hello, Magic, BitConverter.GetBytes(Version), nonce);
+        }
+
+        /// <summary>
+        /// Whether a player starts anew. After the handshake every message is sealed, and one that looks like
+        /// this by accident practically never happens.
+        /// </summary>
+        public static bool IsHello(byte[] message)
+        {
+            byte[] start = Message(Kind.Hello, Magic, BitConverter.GetBytes(Version));
+            return message.Length == start.Length + NonceSize && SameBytes(Slice(message, 0, start.Length), start);
         }
 
         /// <summary>Returns the version; the nonce is only read when the version is ours.</summary>

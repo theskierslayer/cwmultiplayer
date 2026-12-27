@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.16.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.17.0. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -10,6 +10,7 @@ For anyone who works on the mod's code. It describes version 0.16.0. To play, se
 - [How the code fits together](#how-the-code-fits-together)
 - [Hooks into the game](#hooks-into-the-game)
 - [A match from start to end](#a-match-from-start-to-end)
+- [When the connection is lost](#when-the-connection-is-lost)
 - [The campaign](#the-campaign)
 - [Working with DotMod](#working-with-dotmod)
 - [Pitfalls](#pitfalls)
@@ -44,7 +45,7 @@ There is no separate server. The host's game listens, and the guest connects to 
 | `mod/build.sh` | Builds `net` and `game` into `build/CWMultiplayer.dll` |
 | `tests/` | Tests for `mod/net` and the installer |
 | `tools/HookCheck.cs` | Checks the hooks against a copy of the game code, outside the game |
-| `installer/` | The Windows installer, which holds the mod and can add DotMod |
+| `installer/` | The Windows installer, which holds the mod and can remove DotMod |
 | `docs/` | This documentation |
 
 The branch `claude/standalone-server` holds an earlier Python server with its own window. It is on hold, because hosting moved into the game.
@@ -87,6 +88,7 @@ This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or 
 real connections on this PC and a clock they set themselves. The network tests cover:
 
 - join codes, joining, every reason for refusal, the comparison of modpacks, and the lobby's rules
+- reconnecting: messages that got lost, a link that stays silent, coming back too late, and a stranger who tries to take the seat
 - the guest's suggestions and the markers on the map
 - the simulated friend, as an opponent and as a comrade
 - the campaign's settings and battles, and the reports about enemies
@@ -94,9 +96,8 @@ real connections on this PC and a clock they set themselves. The network tests c
 - forged, repeated, oversized, out-of-range and random messages, floods, and silent or stalled players
 - the router code, against a pretend router
 
-The installer tests use a made-up game folder and a small made-up DotMod. They cover installing, updating, removing, a BepInEx that was there before, changed downloads,
-submarines from a made-up plain-game mod,
-paths outside the game folder and links. The window, the real download and Windows itself are not tested.
+The installer tests use a made-up game folder and a small made-up DotMod. They cover installing, updating, removing, a BepInEx that was there before,
+removing DotMod, also when it is half gone, putting another mod back, paths outside the game folder and links. The window and Windows itself are not tested.
 
 The tests compile `mod/net` with desktop Mono, which has more functions than the game's. Only a build of the mod shows that the code also fits the game.
 
@@ -177,8 +178,8 @@ The messages are described in [Network messages](protocol.md).
 `GameFiles` counts the `.txt` files in `StreamingAssets` whose own name, or whose folder's name, starts with one of the words in its `Relevant` list,
 such as `vessels`, `weapons` or `missions`. Languages, sounds, pictures and key bindings may differ. Line endings are ignored.
 
-It also sorts the same files into modpacks by their folder: `default`, `dotmod`, `override`, `priority`, or any other. Files that the installer converted count as a pack of
-their own. The packs only explain a difference. Whether two players match is decided by the one hash over everything.
+It also sorts the same files into modpacks by their folder: `default`, `dotmod`, `override`, `priority`, or any other. Files that version 0.15 or 0.16 of the
+installer converted count as a pack of their own. The packs only explain a difference. Whether two players match is decided by the one hash over everything.
 
 ### `mod/game`
 
@@ -244,6 +245,18 @@ This is a duel. [The campaign](#the-campaign) differs from step 4 on.
    drops is shared as a new weapon once it is in the water.
 7. **End.** `MatchEnd` shows the first result, leaves the battle and loads the menu. The menu opens the lobby again, since the session goes on.
 
+## When the connection is lost
+
+`Session` handles this alone, so the rest of the mod keeps its `Session` object, and `Connected` stays true. `Reconnecting` tells the two apart.
+
+- **Noticing.** A side notices when its link is closed. The guest also gives up a link that has been silent for 20 seconds, because a lost Steam connection only shows as silence.
+- **Calling again.** The guest was given a `redial` function, which makes a new link by join code or through Steam. It tries every few seconds, for 60 seconds. Each attempt is a
+  small `Session` of its own that does the [handshake](protocol.md#reconnecting). `TakeOver` then moves its link into the old session.
+- **The host waits** for the same 60 seconds and keeps the seat. Only the player who was there before can take it back.
+- **Nothing important gets lost.** Messages that must arrive are kept until the other side confirms them, and sent again after a reconnect. Positions are not, since newer ones follow.
+- **In the battle,** `Multiplayer` shows the countdown and leaves the friend's sub and weapons where they were last seen.
+- **The simulated friend** has no `redial`, so reconnecting can only be tried with two games.
+
 ## The campaign
 
 The host's game keeps the campaign. Alone, nothing about it goes over the network, and a battle's mission number is -1, "cannot be shared".
@@ -272,14 +285,13 @@ With a friend:
 
 ## Working with DotMod
 
-DotMod replaces `Assembly-CSharp.dll`, so the mod must not replace it too, and must fit both versions of the code.
+DotMod replaces `Assembly-CSharp.dll`, so the mod must not replace it too, and must fit both versions of the code. Since 0.17.0 the installer offers to
+remove DotMod instead of adding it, but the mod still runs with it.
 
 - Build the released file against the plain game. Build against DotMod too, to see that it compiles, and run the hook check on the released file for both.
 - Where they differ, look things up by name while the game runs. `SharedWeapons.ModelOf` does so for `weaponObject`, a field in the plain game and a property in DotMod.
 - Hooks are found by name only, because `Enemy_Torpedo.FireTorpedo` takes one argument in the plain game and two in DotMod.
 - DotMod keeps single missions in `missions/single/`. `Duels.LoadMaps` handles both.
-- The installer is tied to one commit of DotMod. To move to a newer one, check that version first, then change `Commit`, `Files` and the hashes in `CodeFiles` in
-  `installer/DotMod.cs` together.
 
 ## Pitfalls
 
@@ -330,27 +342,23 @@ Each of these has already gone wrong once, or is easy to get wrong.
 | `Program.cs` | The window |
 | `GameFolder.cs` | Finds the game in the Steam libraries. Every file that is written or deleted goes through it. It refuses paths outside the game folder, and links. |
 | `ModFiles.cs` | Installs and removes the mod and BepInEx, changes the BepInEx settings, and cleans up after versions before 0.12.0 |
-| `DotMod.cs` | Downloads, checks, installs and removes DotMod |
-| `SubPack.cs` | Takes the new submarines out of a plain-game mod in `override` and rewrites them for DotMod |
+| `DotMod.cs` | Removes DotMod and puts back a mod that was set aside for it |
 | `README.txt` | Becomes `CWMultiplayer-README.txt` in the game folder |
 | `build.sh` | Builds the mod and the installer |
 
 It writes a small marker file when it installs BepInEx itself. Without the marker, BepInEx belongs to the player and is neither changed nor removed. The settings it writes start
 BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without them, BepInEx does not start in this old Unity.
 
-### Submarines from a plain-game mod
+### Removing DotMod
 
-`SubPack` runs on every install while DotMod is there, after DotMod and before the mod. It acts when `override` holds a mod for the plain game, which it recognizes by
-`RangeInYards` in `weapons.txt` and by `vessels/_vessel_list.txt`.
+The installer only takes DotMod out. `DotMod.Remove` works in this order:
 
-- **Everything is worked out first.** Only when all new files are ready does it move the mod to `CWMultiplayer-Backup/override` (`override-2` and so on if that is taken) and
-  write the new files to `override`. `CWMultiplayer-files.txt` there lists them, so that they can be deleted again.
-- **Later runs** convert again from the last backup, so a new version of the installer can improve the result.
-- **Only new submarines** are taken: a vessel that the plain game has too is skipped. One that needs a missing weapon, sensor or noisemaker is left out with a reason.
-- **What changes:** weapons and sensors get a file each and DotMod's names for the fields, every tube gets its own size, and the submarines are added to
-  `editor.txt` and to the vessel list of the first editor map.
-- **The other mod's files are untrusted.** Names and paths are checked before anything is written or deleted, and there are limits on file size, line length and total size.
-- **The result must be the same on both PCs**, because the games compare their data files. So it depends only on the two mods, never on the PC.
+1. It finds a copy of the plain code with the right SHA-256: the one an earlier installer kept in `CWMultiplayer-Backup`, or DotMod's own `Assembly-CSharp.bak`. Without one it
+   stops and changes nothing.
+2. It puts that code back and deletes the `dotmod` folder.
+3. It puts another mod back into `override`. DotMod sets such a mod aside in `override_disabled`. Versions 0.15 and 0.16 of the installer kept it in `CWMultiplayer-Backup`
+   and wrote converted files, listed in `override/CWMultiplayer-files.txt`. Every name in that list is checked before anything is deleted.
+4. It deletes `INIFileParser.dll` last. `Installed` looks for that file, so a removal that stopped half way can be tried again.
 
 ### Build it
 
@@ -380,9 +388,8 @@ Before a public release, check Valve's terms for passing on `steam_api.dll`, and
 
 ## Not finished
 
-- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, suggestions, map markers, and missiles.
-- **The installer** has updated an older version on Windows. Installing DotMod and removing have only run in the tests, with Mono on Linux. No submarine from another mod has been
-  sailed in the real game yet.
+- **Never tried in the real game:** a second real player, a join code from another PC, a real router, the match ending, the new diving depths, the campaign, alone or together, suggestions, map markers, reconnecting, and missiles.
+- **The installer** has updated an older version on Windows. Removing the mod or DotMod has only run in the tests, with Mono on Linux.
 - **Many weapons at once.** Each game shares at most 16 weapons at a time. A further one waits until another has ended.
 
 The order of work is in the [plan](plan.md#steps).
