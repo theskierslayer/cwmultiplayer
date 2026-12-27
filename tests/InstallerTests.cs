@@ -23,7 +23,7 @@ internal static class InstallerTests
         foreach (Action test in new Action[]
         {
             InstallsAndRemoves, ReplacesOldVersion, KeepsForeignLoader, KeepsOtherMods, RefusesUnknownLoader, Settings,
-            RemovesDotMod, RemovesHalfDotMod, RestoresOtherMod, ConvertedPaths, NeedsPlainCode, Paths, Links, SteamLibraries,
+            RemovesDotMod, RemovesHalfDotMod, RemovesDotModAgain, RestoresOtherMod, ConvertedPaths, NeedsPlainCode, Paths, Links, SteamLibraries,
         })
         {
             root = Path.Combine(Path.GetTempPath(), "cwmp-" + Guid.NewGuid().ToString("N"));
@@ -57,7 +57,10 @@ internal static class InstallerTests
         Mod(true).Install();
         Check(Text(Plugin) == "new mod" && Text("winhttp.dll") == "loader", "files are there");
         Check(Text("BepInEx/config/BepInEx.cfg").Contains("Type = MonoBehaviour"), "entry point is set");
+        string loud = Text("BepInEx/config/BepInEx.cfg");
         Mod(false).Install(); // Again, as an update to the public version.
+        Check(Text("BepInEx/config/BepInEx.cfg").Split('\n').Length == loud.Split('\n').Length
+            && Text("BepInEx/config/BepInEx.cfg").Contains("LogLevels = None"), "the public version is quiet");
         Check(Text("BepInEx/config/BepInEx.cfg").Contains("[Logging.Disk]\r\nLogLevels = All\r\nEnabled = false"), "log is off");
         Put("BepInEx/LogOutput.log", "log");
         Put("BepInEx/config/theskierslayer.cwmultiplayer.cfg", "campaign");
@@ -152,6 +155,29 @@ internal static class InstallerTests
         Check(New().Installed, "found");
         New().Remove();
         Check(Text(Code) == Plain && Listing() == before, "plain again: " + Listing());
+    }
+
+    /// <summary>It stopped half way before, or Steam brought the plain code back.</summary>
+    private static void RemovesDotModAgain()
+    {
+        Directory.CreateDirectory(game.At(Assets));
+        string before = Listing();
+        PutDotMod();
+        Put(Code, Plain);
+        Check(New().Installed, "found");
+        New().Remove();
+        Check(Text(Code) == Plain && Listing() == before, "plain again: " + Listing());
+
+        PutDotMod();
+        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", Plain);
+        using (System.Diagnostics.Process link = System.Diagnostics.Process.Start("/bin/ln",
+            "-s /tmp \"" + game.At(Assets + "dotmod/linked") + "\""))
+        {
+            link.WaitForExit();
+        }
+        Refused(New().Remove, "is a link");
+        Check(Text(Code) == Changed && Has(Assets + "dotmod/data.txt"), "nothing is changed when it cannot finish");
+        File.Delete(game.At(Assets + "dotmod/linked"));
     }
 
     private static void PutConverted(string list)

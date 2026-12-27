@@ -35,25 +35,36 @@ namespace CWMultiplayer.Setup
             this.report = report;
         }
 
-        /// <summary>Whether DotMod's code runs the game, also when its folder is gone already.</summary>
-        public bool Installed { get { return File.Exists(game.At(Library)) && game.Hash(Code) != plainCode; } }
+        /// <summary>Whether DotMod is there, also when its folder or its code is gone already.</summary>
+        public bool Installed { get { return File.Exists(game.At(Library)); } }
 
         /// <summary>Changes nothing if there is no good copy of the plain code.</summary>
         public void Remove()
         {
-            string good = Array.Find(new[] { BackupCode, Managed + "Assembly-CSharp.bak" }, copy => game.Hash(copy) == plainCode);
+            string good = Array.Find(new[] { Code, BackupCode, Managed + "Assembly-CSharp.bak" }, copy => game.Hash(copy) == plainCode);
             if (good == null)
             {
                 throw new SetupException("There is no good copy of the plain game code to go back to. In Steam, use Properties, "
                     + "Installed Files, Verify integrity. Then try again.");
             }
             string[] converted = ConvertedFiles();
-            using (Stream code = File.OpenRead(game.At(good)))
+            string kept = converted == null ? Disabled : LastBackup();
+            foreach (string folder in new[] { ModFolder, kept })
             {
-                game.Write(Code, code);
+                if (folder != null && Directory.Exists(game.At(folder)))
+                {
+                    game.RefuseLinksIn(folder); // Now, because later the game would be left half changed.
+                }
+            }
+            if (good != Code)
+            {
+                using (Stream code = File.OpenRead(game.At(good)))
+                {
+                    game.Write(Code, code);
+                }
             }
             game.DeleteFolder(ModFolder);
-            RestoreOverride(converted);
+            RestoreOverride(converted, kept);
             foreach (string name in new[] { "INIFileParser.xml", "Assembly-CSharp.bak" })
             {
                 game.Delete(Managed + name);
@@ -65,9 +76,8 @@ namespace CWMultiplayer.Setup
         }
 
         /// <summary>Puts another mod back that this installer or DotMod had set aside.</summary>
-        private void RestoreOverride(string[] converted)
+        private void RestoreOverride(string[] converted, string kept)
         {
-            string kept = converted == null ? Disabled : LastBackup();
             if (kept == null || !Directory.Exists(game.At(kept)))
             {
                 return;
