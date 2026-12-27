@@ -23,7 +23,7 @@ internal static class InstallerTests
         foreach (Action test in new Action[]
         {
             InstallsAndRemoves, ReplacesOldVersion, KeepsForeignLoader, KeepsOtherMods, RefusesUnknownLoader, Settings,
-            DotModAndBack, SubsFromPlainMod, SubPackAndBack, SubPackPaths, SubPackLeavesFolder, SubPackSizes, BadDownloads, RefusesChangedGame, Paths, Links, SteamLibraries,
+            RemovesDotMod, RemovesHalfDotMod, RestoresOtherMod, ConvertedPaths, NeedsPlainCode, Paths, Links, SteamLibraries,
         })
         {
             root = Path.Combine(Path.GetTempPath(), "cwmp-" + Guid.NewGuid().ToString("N"));
@@ -120,204 +120,90 @@ internal static class InstallerTests
             string.Join("|", lines.ToArray()));
     }
 
-    private static void DotModAndBack()
-    {
-        DotMod dotMod = New();
-        Check(!dotMod.Installed && !dotMod.CanRemove, "not there yet");
-        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", Plain);
-        dotMod.Expand(Zip("StreamingAssets/dotmod/data.txt", "data"));
-        Check(dotMod.Installed && dotMod.CanRemove && Text("ColdWaters_Data/StreamingAssets/dotmod/data.txt") == "data", "installed");
-        dotMod.Install(); // Already there: must not download anything.
-        dotMod.Remove();
-        Check(Text(Code) == Plain && !Directory.Exists(game.At("ColdWaters_Data/StreamingAssets/dotmod")), "plain again");
-        Check(!Directory.Exists(game.At("CWMultiplayer-Backup")), "no backup left behind");
-    }
-
     private const string Assets = "ColdWaters_Data/StreamingAssets/";
 
-    /// <summary>A tiny DotMod, and a mod for the plain game in the override folder.</summary>
-    private static void PutSubPack()
+    private static void PutDotMod()
     {
-        Put(Assets + "default/vessels/usn_ss_old.txt", "ShipType=SUBMARINE");
-        Put(Assets + "dotmod/editor.txt", "VesselsAndTraffic=maps/all\nPlayerVessels=usn_84_ss_old\nPlayerVessels=other");
-        Put(Assets + "dotmod/maps/all.txt", "OtherVessels=usn_84_ss_old,");
-        Put(Assets + "dotmod/weapons/a/weapon_wide.txt", "WeaponObjectReference=wide\nSize=650");
-        Put(Assets + "dotmod/weapons/countermeasure_noise.txt", "CountermeasureObjectReference=noise");
-        Put(Assets + "dotmod/sensors/sensor_known.txt", "SonarModel=known");
-        Put(Assets + "dotmod/language_en/x.txt", "");
-        Put(Assets + "dotmod/language_ru/x.txt", "");
-        Put(Assets + "dotmod/vessels/profile/1WIP_profile.png", "profile");
-        Put(Assets + "override/config.txt", "clashes");
-        Put(Assets + "override/weapons.txt", "[Torpedoes and Missiles]\n// WeaponObjectReference=no\n"
-            + "WeaponObjectReference=torp\nWeaponType=TORPEDO\nRangeInYards=100\nRunSpeed=40\nActiveRunSpeed=50\nSwimOut=TRUE\n"
-            + "HomeSettings=PASSIVE\n[Model]\nMaterialTextures=pics/torp.png\n[/Model]\n"
-            + "WeaponObjectReference=rocket\nWeaponType=MISSILE\nMissilePayload=torp\nRangeInYards=900\nRunSpeed=30\n"
-            + "CruiseAltitude=5\nMissileFiringRange=10,800\nHomeSettings=FALSE\n[Model]\n[/Model]\n"
-            + "[Depth Charges, Mortars and Shells]\nDepthWeaponObjectReference=torp\n");
-        Put(Assets + "override/sensors.txt", "[Sonar]\nSonarModel=ears\nSonarOutput=1\n[Radar]\nRADARModel=eyes\nRADARRange=2\n");
-        Put(Assets + "override/pics/torp.png", "picture");
-        Put(Assets + "override/language_en/sensor/sensor_display_names.txt", "ears=Ears=Good ears");
-        Put(Assets + "override/language_en/weapon/torp_description.txt", "WeaponName=Torp");
-        Put(Assets + "override/vessels/_vessel_list.txt", "new_ss_sub");
-        Put(Assets + "override/vessels/usn_ss_old.txt", Sub("torp"));
-        Put(Assets + "override/vessels/new_ss_sub.txt", Sub("wide, rocket"));
-        Put(Assets + "override/vessels/new_ss_bad.txt", Sub("nowhere"));
-        Put(Assets + "override/vessels/new_ff_ship.txt", "ShipType=ESCORT\n[Model]");
+        Put(Code, Changed);
+        Put("ColdWaters_Data/Managed/INIFileParser.dll", "library");
+        Put(Assets + "dotmod/data.txt", "data");
     }
 
-    private static string Sub(string weapon)
+    private static void RemovesDotMod()
     {
-        return "ShipType=SUBMARINE\nPlayerHUD=hud/russian\nPropRotationSpeed=1,2\nActiveSonarModel=known\nPassiveSonarModel=ears\n"
-            + "RADAR=eyes\nTowedArrayModel=FALSE\nTorpedoTypes=" + weapon + "\nTorpedoNumbers=" + (weapon.Contains(",") ? "1,2" : "1")
-            + "\nTorpedoTubes=3\nTorpedoTubeSize=21\nNoisemakerName=noise\nTowedArrayPosition=\n[Model]\nMeshProp=a\n";
-    }
-
-    private static void SubsFromPlainMod()
-    {
-        PutSubPack();
-        SubPack pack = new SubPack(game, Said.Add);
-        Check(pack.Found, "the mod is found");
-        pack.Install();
-        string sub = Text(Assets + "override/vessels/new_ss_sub.txt");
-        foreach (string line in new[]
-        {
-            "PlayerHUD=hud/default", "PropRotationSpeed=1", "TorpedoTypes=wide,rocket", "TorpedoTubeSize=650,650,533", "MeshProp=a",
-        })
-        {
-            Check(sub.Contains(line + "\r\n"), line + " in " + sub);
-        }
-        Check(!sub.Contains("TowedArrayPosition"), "no empty values");
-        string torp = Text(Assets + "override/weapons/weapon_torp.txt");
-        Check(torp.StartsWith("WeaponObjectReference=torp\r\nSpecial=SwimOut\r\n", StringComparison.Ordinal)
-            && torp.Contains("WeaponRanges=100\r\nWeaponSpeed=40,50\r\n"), torp);
-        string rocket = Text(Assets + "override/weapons/weapon_rocket.txt");
-        Check(rocket.Contains("WeaponPayload=torp\r\nWeaponRanges=10,800\r\nWeaponSpeed=30,30\r\nWeaponAltitudes=5\r\nHomeSettings=SUBMARINE"), rocket);
-        Check(Text(Assets + "override/sensors/sensor_ears.txt") == "SonarModel=ears\r\nSonarOutput=1\r\n", "sonar");
-        Check(Text(Assets + "override/sensors/sensor_eyes.txt") == "RADARModel=eyes\r\nRADARRange=2\r\n", "radar");
-        Check(Text(Assets + "override/language_ru/sensor/description_ears.txt") == "ears=Ears=Good ears\r\n", "sensor text");
-        Check(Text(Assets + "override/language_ru/weapon/torp_description.txt") == "WeaponName=Torp", "weapon text");
-        Check(Text(Assets + "override/pics/torp.png") == "picture", "picture");
-        Check(Text(Assets + "override/vessels/profile/new_ss_sub_profile.png") == "profile", "a stand-in for a missing picture");
-        Check(Text(Assets + "override/editor.txt").Contains("PlayerVessels=usn_84_ss_old,new_ss_sub\r\nPlayerVessels=other"), "editor");
-        Check(Text(Assets + "override/maps/all.txt") == "OtherVessels=usn_84_ss_old,new_ss_sub\r\n", "opponents");
-        Check(Directory.GetFiles(game.At(Assets + "override/vessels"), "*.txt").Length == 1, "only the new submarine");
-        Check(!Has(Assets + "override/config.txt") && !Has(Assets + "override/weapons.txt"), "nothing that clashes");
-        Check(Said.Exists(line => line.Contains("new_ss_bad") && line.Contains("nowhere")), "says what was left out");
-    }
-
-    private static void SubPackAndBack()
-    {
-        PutSubPack();
+        Check(!New().Installed, "not there");
+        Put(Assets + "override/mod.txt", "mod");
         string before = Listing();
-        SubPack pack = new SubPack(game, Said.Add);
-        pack.Install();
-        string converted = Listing();
-        pack.Install(); // An update makes the files again from the kept mod.
-        Check(Listing() == converted, "the same files: " + Listing());
-        pack.Remove();
-        Check(Listing() == before, "as before: " + Listing());
-        pack.Install();
+        PutDotMod();
+        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", Plain);
+        Check(New().Installed, "found");
+        New().Remove();
+        Check(!New().Installed && Text(Code) == Plain && Listing() == before, "plain again: " + Listing());
+    }
+
+    /// <summary>The player deleted or moved its folder, or installed it by hand, or both.</summary>
+    private static void RemovesHalfDotMod()
+    {
+        Directory.CreateDirectory(game.At(Assets));
+        string before = Listing();
+        PutDotMod();
+        game.DeleteFolder(Assets + "dotmod");
+        Put("ColdWaters_Data/Managed/Assembly-CSharp.bak", Plain);
+        Check(New().Installed, "found");
+        New().Remove();
+        Check(Text(Code) == Plain && Listing() == before, "plain again: " + Listing());
+    }
+
+    private static void PutConverted(string list)
+    {
+        PutDotMod();
+        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", Plain);
+        Put("CWMultiplayer-Backup/override/mod.txt", "older");
+        Put("CWMultiplayer-Backup/override-2/mod.txt", "mod");
+        Put(Assets + "override/vessels/a/sub.txt", "converted");
+        Put(Assets + "override/editor.txt", "converted");
+        Put(Assets + "override/CWMultiplayer-files.txt", list);
+    }
+
+    private static void RestoresOtherMod()
+    {
+        PutConverted("editor.txt\r\nvessels/a/sub.txt\r\n");
+        New().Remove();
+        Check(Text(Assets + "override/mod.txt") == "mod", "the last one is back");
+        Check(!Has(Assets + "override/editor.txt") && !Directory.Exists(game.At(Assets + "override/vessels")), "converted files are gone");
+        Check(Text("CWMultiplayer-Backup/override/mod.txt") == "older", "an older one is kept");
+
+        PutConverted("editor.txt\nvessels/a/sub.txt\n");
         Put(Assets + "override/mine.txt", "mine");
-        pack.Remove();
-        Check(Text(Assets + "override/mine.txt") == "mine" && Has("CWMultiplayer-Backup/override/config.txt"), "keeps the player's file");
+        New().Remove();
+        Check(Text(Assets + "override/mine.txt") == "mine" && Has("CWMultiplayer-Backup/override-2/mod.txt"), "keeps the player's file");
+
+        game.DeleteFolder(Assets + "override");
+        PutDotMod();
+        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", Plain);
+        Put(Assets + "override_disabled/mod.txt", "disabled by DotMod");
+        New().Remove();
+        Check(Text(Assets + "override/mod.txt") == "disabled by DotMod", "the one that DotMod set aside is back");
     }
 
-    private static void SubPackPaths()
+    private static void ConvertedPaths()
     {
-        PutSubPack();
         Put("secret.png", "secret");
-        Put(Assets + "override/vessels/new_ss_sub.txt", Sub("torp") + "MaterialTextures=../../../secret.png,/etc/x.png\n");
-        Put(Assets + "override/weapons.txt", Text(Assets + "override/weapons.txt").Replace("rocket", "../rocket"));
-        Put(Assets + "override/vessels/new_ss_bad.txt", Sub("../rocket"));
-        SubPack pack = new SubPack(game, Said.Add);
-        pack.Install();
-        Check(Said.Exists(line => line.Contains("../rocket")), "refuses a name with a path");
-        Check(Directory.GetFiles(root, "*secret*", SearchOption.AllDirectories).Length == 1, "copies nothing from outside the mod");
-        File.AppendAllText(game.At(Assets + "override/CWMultiplayer-files.txt"), "../../../secret.png\n");
-        Refused(pack.Remove, "wrong folder");
-        Check(Has("secret.png"), "deletes nothing outside the override folder");
+        foreach (string bad in new[] { "../../../secret.png", "../empty/../override/x.txt", "a/../../../../secret.png", "/etc/x", "x/." })
+        {
+            PutConverted("editor.txt\n" + bad + "\n");
+            string before = Listing();
+            Refused(New().Remove, bad == "/etc/x" ? "" : "folder");
+            Check(Listing() == before && Text(Code) == Changed && Has("secret.png"), "nothing is changed by " + bad);
+        }
     }
 
-    private static void SubPackLeavesFolder()
+    private static void NeedsPlainCode()
     {
-        PutSubPack();
-        Put(Assets + "outside.txt", Text(Assets + "dotmod/maps/all.txt"));
-        Put(Assets + "dotmod/editor.txt", "VesselsAndTraffic=../outside\nPlayerVessels=a");
-        SubPack pack = new SubPack(game, Said.Add);
-        Refused(pack.Install, "wrong folder");
-        Check(Text(Assets + "outside.txt") == "OtherVessels=usn_84_ss_old," && Has(Assets + "override/config.txt"), "nothing is changed");
-
-        Put(Assets + "dotmod/editor.txt", "VesselsAndTraffic=maps/all\nPlayerVessels=a");
-        pack.Install();
-        Directory.CreateDirectory(game.At(Assets + "empty"));
-        string list = Assets + "override/CWMultiplayer-files.txt";
-        File.AppendAllText(game.At(list), "../empty/../override/x.txt\n");
-        Refused(pack.Remove, "wrong folder");
-        Check(Directory.Exists(game.At(Assets + "empty")), "an empty folder elsewhere stays");
-        Check(Has(Assets + "override/vessels/new_ss_sub.txt"), "the whole list is checked before the first file is deleted");
-    }
-
-    private static void SubPackSizes()
-    {
-        PutSubPack();
-        SubPack pack = new SubPack(game, Said.Add);
-        string weapons = Text(Assets + "override/weapons.txt");
-
-        Put(Assets + "override/weapons.txt", weapons.Replace("RangeInYards=900\n",
-            "RangeInYards=900\nMissileFiringRange=1," + new string('8', 100000) + "\n"));
-        Refused(pack.Install, "too long");
-        StringBuilder many = new StringBuilder();
-        for (int i = 0; i < 100000; i++)
-        {
-            many.Append("RangeInYards=900\n");
-        }
-        Put(Assets + "override/weapons.txt", weapons.Replace("RangeInYards=900\n", many.ToString()));
-        Refused(pack.Install, "too long");
-        Put(Assets + "override/weapons.txt", weapons + new string(' ', 9000000));
-        Refused(pack.Install, "too large");
-
-        // One picture named very often is read once.
-        many.Length = 0;
-        for (int i = 0; i < 20000; i++)
-        {
-            many.Append("pics/torp.png,");
-        }
-        Put(Assets + "override/weapons.txt", weapons);
-        Put(Assets + "override/pics/torp.png", new string('p', 4000000));
-        Put(Assets + "override/vessels/new_ss_sub.txt", Sub("torp") + "MaterialTextures=" + many + "\n");
-        System.Diagnostics.Stopwatch watch = System.Diagnostics.Stopwatch.StartNew();
-        pack.Install();
-        Check(watch.Elapsed.TotalSeconds < 10, "took " + watch.Elapsed.TotalSeconds + " seconds");
-    }
-
-    private static void BadDownloads()
-    {
-        string before = Listing();
-        foreach (string name in new[]
-        {
-            "Managed/Extra.dll", "Managed/Extra.DLL", "run.exe", "a/b.bat", "Managed/Extra.dll.", "Managed/x.txt:a.dll",
-            "../outside.txt", "../../outside.txt", "Managed/../../winhttp.txt",
-        })
-        {
-            Refused(() => New().Expand(Zip(name, "bad")), "");
-            Check(Listing() == before && Text(Code) == Plain, "nothing changed by " + name);
-        }
-        // These end in something harmless, but Windows makes a program out of them.
-        foreach (string name in new[] { "Managed/evil.dll/.", "Managed/evil.dll/x/..", "Managed/evil.dll/ ", "Managed/evil.dll\\.", "Managed/evil.dll. ./." })
-        {
-            Refused(() => New().Expand(Zip(name, "bad")), "not the checked one");
-        }
-        Refused(() => New().Expand(Zip("one.txt", "1", "two.txt", "2")), "files instead of");
-        Refused(() => New().Expand(Zip("one.txt", "1", CodeText: "other code")), "not the checked one");
-        Refused(() => New().Expand(new MemoryStream(new byte[100])), "damaged");
-        Check(Listing() == before && Text(Code) == Plain, "nothing changed");
-    }
-
-    private static void RefusesChangedGame()
-    {
-        Put(Code, "another mod");
-        Refused(() => New().Install(), "not the plain version");
-        Check(Text(Code) == "another mod", "nothing changed");
+        PutDotMod();
+        Put("CWMultiplayer-Backup/Assembly-CSharp.dll", "something else");
+        Refused(New().Remove, "Verify integrity");
+        Check(Text(Code) == Changed && Has(Assets + "dotmod/data.txt"), "nothing changed");
     }
 
     private static void Paths()
@@ -377,23 +263,7 @@ internal static class InstallerTests
 
     private static DotMod New()
     {
-        return new DotMod(game, new DotMod.Release
-        {
-            Url = "https://example.invalid/", Prefix = "DotMod/ColdWaters_Data/", Files = 2, PlainHash = Hash(Plain),
-            CodeFiles = new Dictionary<string, string> { { DotMod.CodeName, Hash(Changed) } },
-        }, Said.Add, done => { });
-    }
-
-    private static Stream Zip(string name, string text, string name2 = null, string text2 = null, string CodeText = Changed)
-    {
-        List<string> parts = new List<string> { "DotMod/readme.txt", "x", "DotMod/ColdWaters_Data/" + DotMod.CodeName, CodeText,
-            "DotMod/ColdWaters_Data/" + name, text };
-        if (name2 != null)
-        {
-            parts.Add("DotMod/ColdWaters_Data/" + name2);
-            parts.Add(text2);
-        }
-        return Archive(parts.ToArray());
+        return new DotMod(game, Hash(Plain), Said.Add);
     }
 
     private static Stream Archive(params string[] parts)

@@ -14,7 +14,7 @@ namespace CWMultiplayer.Game
     public class MultiplayerPlugin : BaseUnityPlugin
     {
         internal const string Id = "theskierslayer.cwmultiplayer";
-        internal const string Version = "0.16.0";
+        internal const string Version = "0.17.0";
 
         internal static Multiplayer Match;
 
@@ -51,6 +51,12 @@ namespace CWMultiplayer.Game
             {
                 // Steam is optional: join codes work without it.
                 Log.Error("Steam: failed to start: " + e);
+            }
+            // Only DotMod's game code has this class, and it cannot work without its folder.
+            if (typeof(Vessel).Assembly.GetType("AddFields") != null && !Directory.Exists(dotMod))
+            {
+                Show("DotMod is only half removed, so the game cannot load. Close it and run the CW Multiplayer installer.");
+                messageUntil = float.MaxValue;
             }
         }
 

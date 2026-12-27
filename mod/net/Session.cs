@@ -8,12 +8,19 @@ namespace CWMultiplayer.Net
     /// <summary>
     /// The conversation with one other player: handshake first, then the match. Call Update every frame.
     /// The guest speaks first, both prove they know the secret, and nothing else is accepted before that.
+    /// When the connection is lost, the guest calls again for a while and the host keeps the seat. A new
+    /// handshake then gives the session a new link, and what got lost on the way is sent again.
     /// </summary>
     public sealed class Session
     {
         // Loading a mission freezes the game, so a silent player gets a long time once connected.
         public const double HandshakeSeconds = 25;
         public const double SilenceSeconds = 90;
+        public const double ReconnectSeconds = 60;
+        public const double RedialSilenceSeconds = 20; // Some lost connections only show as silence.
+        private const double RedialSeconds = 3;  // Steam needs two of these to forget the old connection.
+        private const double AttemptSeconds = 10;
+        private const int MaxKept = 1000;
         private const double PingSeconds = 2;
         private const int MaxEvents = 200;
         private const int MessagesPerUpdate = 200;
@@ -21,12 +28,25 @@ namespace CWMultiplayer.Net
         private const double MessagesPerSecond = 40;
         private const double MessageAllowance = 40 * SilenceSeconds;
 
-        private readonly ILink link;
         private readonly bool isHost;
         private readonly byte[] key;
         private readonly Identity me;
         private readonly Func<double> clock;
-        private readonly byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
+        private readonly Func<ILink> redial; // Null if this side cannot call the other one.
+        private readonly Queue<byte[][]> kept = new Queue<byte[][]>(); // Sent, but the other side has not confirmed it.
+        private ILink link; // Null while the connection is lost.
+        private byte[] resumeKey; // Shows that a caller is the player who was here before.
+        private bool resuming; // Only makes a new link for a session that lost its own.
+        private bool refused;
+        private Session attempt;
+        private double lostAt;
+        private double nextAttempt;
+        private uint confirmed; // How many of the messages that are kept the other side has.
+        private uint keptReceived;
+        private bool awaitingCount; // After a reconnect, until the other side says what it has.
+        private ILink redialedLink;
+        private byte[] firstMessage;
+        private byte[] myNonce = Wire.RandomBytes(Wire.NonceSize);
         private readonly double started;
         private readonly Queue<CombatEvent> events = new Queue<CombatEvent>();
         private bool startAsked;
@@ -36,14 +56,21 @@ namespace CWMultiplayer.Net
         private byte[] otherNonce;
         private Channel channel;
         private double lastReceived;
-        private double lastSent;
+        private double lastPing;
         private double allowance = MessageAllowance;
         private double allowanceTime;
 
         /// <summary>Set by the host while another player has the seat.</summary>
-        public bool SeatTaken;
+        internal Session Seated;
 
-        public bool Connected { get { return channel != null && !Closed; } }
+        /// <summary>Stays true while the two are trying to reconnect.</summary>
+        public bool Connected { get { return Peer != null && !Closed; } }
+
+        public bool Reconnecting { get { return Connected && link == null; } }
+
+        public int SecondsLeft { get { return (int)Math.Max(0, Math.Ceiling(lostAt + ReconnectSeconds - clock())); } }
+
+        internal bool Resuming { get { return resuming; } }
 
         public bool Closed { get; private set; }
 
@@ -77,13 +104,20 @@ namespace CWMultiplayer.Net
         /// <summary>Goes up with every such report in the current mission; 0 when there is none.</summary>
         public int PeerEnemiesCount { get; private set; }
 
-        public Session(ILink link, bool isHost, byte[] secret, Identity me, Func<double> clock)
+        /// <param name="redial">For the guest: makes a new link to the host, or null if that is not possible now.</param>
+        public Session(ILink link, bool isHost, byte[] secret, Identity me, Func<double> clock, Func<ILink> redial)
+            : this(link, isHost, me, clock, Wire.Key(secret))
+        {
+            this.redial = redial;
+        }
+
+        private Session(ILink link, bool isHost, Identity me, Func<double> clock, byte[] key)
         {
             this.link = link;
             this.isHost = isHost;
             this.me = me;
             this.clock = clock;
-            key = Wire.Key(secret);
+            this.key = key;
             PeerWeapons = new WeaponState[0];
             PeerEnemies = new EnemyReport { Enemies = new EnemyState[0] };
             started = lastReceived = allowanceTime = clock();
@@ -99,14 +133,32 @@ namespace CWMultiplayer.Net
             {
                 return;
             }
+            if (link == null)
+            {
+                Reconnect();
+                return;
+            }
             try
             {
                 byte[] message;
-                for (int i = 0; i < MessagesPerUpdate && !Closed && link.TryReceive(out message); i++)
+                for (int i = 0; i < MessagesPerUpdate && !Closed && TryReceive(out message); i++)
                 {
                     lastReceived = clock();
                     CountMessage();
+                    if (Connected && isHost && Wire.IsHello(message))
+                    {
+                        // Through Steam, a guest who lost the connection calls again on the same link.
+                        redialedLink = link;
+                        firstMessage = message;
+                        link = null;
+                        Lose();
+                        return;
+                    }
                     Handle(message);
+                    if (resuming && Connected)
+                    {
+                        return; // The rest is for the session that takes this link over.
+                    }
                 }
             }
             catch (ProtocolException e)
@@ -118,24 +170,155 @@ namespace CWMultiplayer.Net
                 return;
             }
             double now = clock();
-            if (!link.Alive)
+            if (!link.Alive && Connected && (isHost || redial != null))
             {
-                End(channel != null ? Peer.Name + " disconnected."
+                Lose();
+            }
+            else if (!link.Alive)
+            {
+                End(Connected ? Peer.Name + " disconnected."
                     : isHost ? "A player gave up while connecting."
                     : "Could not reach the host. Check that they are still hosting.");
             }
-            else if (channel == null && now - started > HandshakeSeconds)
+            else if (channel == null && now - started > (resuming ? AttemptSeconds : HandshakeSeconds))
             {
                 End(isHost ? "A player did not finish connecting." : "The host did not answer.");
+            }
+            else if (channel != null && redial != null && now - lastReceived > RedialSilenceSeconds)
+            {
+                Lose();
             }
             else if (channel != null && now - lastReceived > SilenceSeconds)
             {
                 End("Lost the connection to " + Peer.Name + ".");
             }
-            else if (channel != null && now - lastSent > PingSeconds)
+            else if (channel != null && now - lastPing > PingSeconds)
             {
-                Send(Kind.Ping, new byte[0]);
+                Ping();
             }
+        }
+
+        private bool TryReceive(out byte[] message)
+        {
+            message = firstMessage;
+            firstMessage = null;
+            return message != null || link.TryReceive(out message);
+        }
+
+        private void Ping()
+        {
+            lastPing = clock();
+            Send(Kind.Ping, BitConverter.GetBytes(keptReceived));
+        }
+
+        private void Lose()
+        {
+            if (link != null)
+            {
+                link.Close();
+                link = null;
+            }
+            lostAt = clock();
+            nextAttempt = lostAt + RedialSeconds;
+        }
+
+        private void Reconnect()
+        {
+            double now = clock();
+            if (now - lostAt > ReconnectSeconds)
+            {
+                End("Lost the connection to " + Peer.Name + ".");
+                return;
+            }
+            if (redial == null)
+            {
+                return; // The host waits to be called.
+            }
+            if (attempt == null)
+            {
+                ILink fresh = now >= nextAttempt ? redial() : null;
+                if (fresh == null)
+                {
+                    return;
+                }
+                attempt = new Session(fresh, false, me, clock, key) { resuming = true, resumeKey = resumeKey };
+            }
+            attempt.Update();
+            if (attempt.Connected)
+            {
+                TakeOver(attempt);
+            }
+            else if (attempt.refused)
+            {
+                End("Lost the connection to " + Peer.Name + ". " + attempt.CloseReason);
+            }
+            else if (attempt.Closed)
+            {
+                attempt = null;
+                nextAttempt = now + RedialSeconds;
+            }
+        }
+
+        /// <summary>Carries on over the link of another session, which has done its handshake.</summary>
+        internal void TakeOver(Session other)
+        {
+            if (link != null && link != other.link)
+            {
+                link.Close(); // This side had not noticed yet that it was lost.
+            }
+            link = other.link;
+            channel = other.channel;
+            attempt = null;
+            lastReceived = clock();
+            awaitingCount = true;
+            Ping();
+        }
+
+        /// <summary>For the host: a session for the guest who called again on the old link, or null.</summary>
+        internal Session TakeRedialed()
+        {
+            if (redialedLink == null)
+            {
+                return null;
+            }
+            Session session = new Session(redialedLink, true, me, clock, key) { firstMessage = firstMessage };
+            redialedLink = null;
+            firstMessage = null;
+            return session;
+        }
+
+        /// <summary>The other side has this many of the messages that are kept. After a reconnect it gets the rest.</summary>
+        private void Confirm(uint count)
+        {
+            uint more = unchecked(count - confirmed);
+            if (more > kept.Count)
+            {
+                throw new ProtocolException("confirms messages that were never sent");
+            }
+            confirmed = count;
+            for (; more > 0; more--)
+            {
+                kept.Dequeue();
+            }
+            if (awaitingCount)
+            {
+                awaitingCount = false;
+                foreach (byte[][] message in kept)
+                {
+                    link.Send(channel.Seal((Kind)message[0][0], message[1]));
+                }
+            }
+        }
+
+        /// <summary>Whether a message must arrive even if the connection is lost. The others are soon replaced by newer ones.</summary>
+        private static bool IsKept(Kind kind)
+        {
+            return kind != Kind.State && kind != Kind.Weapons && kind != Kind.Enemies && kind != Kind.Ping && kind != Kind.Leave;
+        }
+
+        private static byte[] ResumeProof(byte[] resumeKey, byte[] hostNonce, byte[] guestNonce)
+        {
+            return resumeKey == null ? new byte[Wire.ProofSize] : Wire.Mac(resumeKey, "resume", hostNonce, guestNonce);
         }
 
         public void SendMission(int mission)
@@ -238,9 +421,22 @@ namespace CWMultiplayer.Net
 
         private void Send(Kind kind, byte[] body)
         {
-            if (Connected)
+            if (!Connected)
             {
-                lastSent = clock();
+                return;
+            }
+            bool keep = IsKept(kind);
+            if (keep)
+            {
+                kept.Enqueue(new[] { new[] { (byte)kind }, body });
+                if (kept.Count > MaxKept)
+                {
+                    End(Peer.Name + "'s game does not confirm what it receives.");
+                    return;
+                }
+            }
+            if (link != null && !(keep && awaitingCount))
+            {
                 link.Send(channel.Seal(kind, body));
             }
         }
@@ -251,7 +447,17 @@ namespace CWMultiplayer.Net
             {
                 Closed = true;
                 CloseReason = reason;
-                link.Close();
+                foreach (ILink open in new[] { link, redialedLink })
+                {
+                    if (open != null)
+                    {
+                        open.Close();
+                    }
+                }
+                if (attempt != null)
+                {
+                    attempt.End(reason);
+                }
             }
         }
 
@@ -280,8 +486,17 @@ namespace CWMultiplayer.Net
             }
             Kind kind = (Kind)message[0];
             byte[] content = Wire.Slice(message, 1, message.Length - 1);
-            if (isHost && kind == Kind.Hello && otherNonce == null)
+            if (resuming && !isHost && otherNonce == null
+                && !(kind == Kind.Challenge && content.Length == Wire.NonceSize) && !(kind == Kind.Reject && content.Length == 1))
             {
+                return; // Through Steam, the last messages from before the reconnect can still arrive.
+            }
+            if (isHost && kind == Kind.Hello)
+            {
+                if (otherNonce != null)
+                {
+                    myNonce = Wire.RandomBytes(Wire.NonceSize); // They start again. A nonce is never used twice.
+                }
                 if (Wire.UnpackHello(content, out otherNonce) != Wire.Version)
                 {
                     Refuse(Refusal.OtherVersion);
@@ -300,7 +515,9 @@ namespace CWMultiplayer.Net
                     throw new ProtocolException("challenge has the wrong size");
                 }
                 otherNonce = content;
-                link.Send(Wire.PackIdentity(Kind.Join, me, key, otherNonce, myNonce));
+                byte[] mine = Wire.PackIdentity(Kind.Join, me, key, otherNonce, myNonce);
+                link.Send(Wire.Message(Kind.Join, ResumeProof(resumeKey, otherNonce, myNonce),
+                    Wire.Slice(mine, 1, mine.Length - 1)));
             }
             else if (!isHost && kind == Kind.Welcome && otherNonce != null)
             {
@@ -314,6 +531,7 @@ namespace CWMultiplayer.Net
             }
             else if (!isHost && kind == Kind.Reject && content.Length == 1)
             {
+                refused = true;
                 End(Explain((Refusal)content[0]));
             }
             else if (!isHost && kind == Kind.Reject && content.Length > 1 && otherNonce != null)
@@ -325,6 +543,7 @@ namespace CWMultiplayer.Net
                 {
                     throw new ProtocolException("the host does not know the session's secret");
                 }
+                refused = true;
                 End("Could not join. " + ExplainDifference((Refusal)content[0], host));
             }
             else
@@ -336,9 +555,14 @@ namespace CWMultiplayer.Net
         private void Admit(byte[] content)
         {
             bool proven;
-            Identity guest = Wire.UnpackIdentity(Kind.Join, content, key, myNonce, otherNonce, out proven);
+            byte[] proof = Wire.Slice(content, 0, Wire.ProofSize);
+            Identity guest = Wire.UnpackIdentity(Kind.Join,
+                Wire.Slice(content, Wire.ProofSize, content.Length - Wire.ProofSize), key, myNonce, otherNonce, out proven);
+            resuming = proven && Seated != null
+                && Wire.SameBytes(proof, ResumeProof(Seated.resumeKey, myNonce, otherNonce));
             Refusal refusal = !proven ? Refusal.WrongCode
-                : SeatTaken ? Refusal.Full
+                : !resuming && !Wire.SameBytes(proof, new byte[Wire.ProofSize]) ? Refusal.TooLate
+                : !resuming && Seated != null ? Refusal.Full
                 : !Wire.SameBytes(guest.GameCode, me.GameCode) ? Refusal.OtherGameCode
                 : !Wire.SameBytes(guest.GameData, me.GameData) ? Refusal.OtherGameData
                 : Refusal.None;
@@ -363,10 +587,18 @@ namespace CWMultiplayer.Net
         {
             Peer = other;
             channel = new Channel(key, hostNonce, guestNonce, isHost);
+            if (resumeKey == null)
+            {
+                resumeKey = Wire.Mac(key, "resume key", hostNonce, guestNonce);
+            }
         }
 
         private void HandleSealed(Kind kind, byte[] body)
         {
+            if (IsKept(kind))
+            {
+                keptReceived++;
+            }
             switch (kind)
             {
                 case Kind.State:
@@ -461,6 +693,11 @@ namespace CWMultiplayer.Net
                     }
                     break;
                 case Kind.Ping:
+                    if (body.Length != 4)
+                    {
+                        throw new ProtocolException("ping has the wrong size");
+                    }
+                    Confirm(BitConverter.ToUInt32(body, 0));
                     break;
                 case Kind.Leave:
                     End(Peer.Name + " left the session.");
@@ -482,6 +719,7 @@ namespace CWMultiplayer.Net
             {
                 case Refusal.WrongCode: return "wrong join code.";
                 case Refusal.Full: return "the session is full.";
+                case Refusal.TooLate: return "they called again too late.";
                 default: return "they have a different version of this mod.";
             }
         }
@@ -505,6 +743,7 @@ namespace CWMultiplayer.Net
             {
                 case Refusal.WrongCode: return "The join code is wrong or from an older session.";
                 case Refusal.Full: return "The session already has two players.";
+                case Refusal.TooLate: return "The host did not wait any longer. Join again.";
                 case Refusal.OtherVersion: return "The host has a different version of this mod.";
                 default: return "The host refused the connection.";
             }
@@ -577,7 +816,7 @@ namespace CWMultiplayer.Net
                 link.Close();
                 return;
             }
-            connecting.Add(new Visitor { Session = new Session(link, true, secret, me, clock), Address = address });
+            connecting.Add(new Visitor { Session = new Session(link, true, secret, me, clock, null), Address = address });
         }
 
         private void Accept()
@@ -610,7 +849,7 @@ namespace CWMultiplayer.Net
             for (int i = connecting.Count - 1; i >= 0; i--)
             {
                 Session session = connecting[i].Session;
-                session.SeatTaken = Guest != null;
+                session.Seated = Guest;
                 session.Update();
                 if (session.Closed || session.Connected)
                 {
@@ -619,6 +858,10 @@ namespace CWMultiplayer.Net
                 if (session.Closed)
                 {
                     refused.Add(session.CloseReason);
+                }
+                else if (session.Connected && session.Resuming)
+                {
+                    Guest.TakeOver(session);
                 }
                 else if (session.Connected)
                 {
@@ -629,6 +872,11 @@ namespace CWMultiplayer.Net
             if (Guest != null)
             {
                 Guest.Update();
+                Session redialed = Guest.TakeRedialed();
+                if (redialed != null)
+                {
+                    connecting.Add(new Visitor { Session = redialed });
+                }
                 if (Guest.Closed)
                 {
                     joinedAndLeft.Add(Guest.CloseReason);

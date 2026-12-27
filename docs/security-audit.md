@@ -88,6 +88,13 @@ original is moved to a backup, never deleted.
 | Low | A broken or hostile mod with huge files could fill the memory, or keep the installer busy for a very long time. | Limits on file size, line length and total size. A picture is read once. | `SubPackSizes` |
 | Low | If the disk was full right after the other mod was moved to the backup, it would have stayed there. | It is moved back. | None |
 
+## Modpack lists, version 0.16.0
+
+The list of modpacks that players exchange when they connect was reviewed at commit cb8b7cd. No problem was found. The number
+of packs, every length and every character are checked, and the longest introduction fits in one message. The host shows its
+list only to someone who has the join code, and the guest uses the host's list only if the host has proven to know the code.
+400,000 random and altered introductions caused nothing but refusals, and none that was altered passed as proven.
+
 ## Known limits
 
 - **Cheating.** Each game must know where the other sub is, and believes the other game about its position, weapons and
@@ -97,7 +104,8 @@ original is moved to a backup, never deleted.
 - **Addresses.** A join code contains the host's internet address. Steam may also connect the two PCs directly.
 - **Router.** Some routers only open a port permanently. If the game crashes, such a port stays open, with nothing behind it,
   until the next session closes it.
-- **The introduction is readable.** Player names and the fingerprints of the game files are signed but not encrypted.
+- **The introduction is readable.** Player names, the fingerprints of the game files and, since version 0.16.0, the
+  list of modpacks are signed but not encrypted.
 
 ## Third-party files
 
