@@ -36,6 +36,7 @@ namespace CWMultiplayer.Game
         private Session announcedTo;
         private Lobby lobby = new Lobby(true);
         private bool wasBackground;
+        private bool reconnecting;
         private bool startPressed;
         private bool battlePressed;
         private int mission;
@@ -67,7 +68,7 @@ namespace CWMultiplayer.Game
             this.report = report;
             this.steam = steam;
             steam.FriendArrived = link => { if (hosted != null) { hosted.Add(link); } else { link.Close(); } };
-            steam.InviteAccepted = (link, key) => Join(link, key);
+            steam.InviteAccepted = Join;
             string assets = Application.streamingAssetsPath;
             Thread reader = new Thread(() =>
             {
@@ -175,7 +176,8 @@ namespace CWMultiplayer.Game
                 report("That join code is not complete or has a typing mistake.");
                 return;
             }
-            Join(new TcpLink(parsed.Address, parsed.Port), parsed.Secret);
+            Func<ILink> dial = () => new TcpLink(parsed.Address, parsed.Port);
+            Join(dial(), parsed.Secret, dial);
         }
 
         internal void Invite()
@@ -305,6 +307,16 @@ namespace CWMultiplayer.Game
                     steam.LeaveLobby();
                 }
             }
+            bool dropped = Friend != null && Friend.Reconnecting;
+            if (dropped != reconnecting)
+            {
+                reconnecting = dropped;
+                if (dropped || Friend != null)
+                {
+                    report(dropped ? "The connection to " + Friend.Peer.Name + " is lost. Reconnecting."
+                        : "Connected to " + Friend.Peer.Name + " again.");
+                }
+            }
             if (simulated != null)
             {
                 simulated.Update();
@@ -387,6 +399,11 @@ namespace CWMultiplayer.Game
                 }
             }
             ending.Draw();
+            if (Friend != null && Friend.Reconnecting)
+            {
+                GUI.Box(new Rect((Screen.width - 460f) / 2f, 120f, 460f, 42f), "The connection to " + Friend.Peer.Name
+                    + " is lost.\nReconnecting, " + Friend.SecondsLeft + " seconds left.");
+            }
         }
 
         /// <summary>Whether both players are fighting this campaign battle now, and can mark each other's maps.</summary>
@@ -708,7 +725,10 @@ namespace CWMultiplayer.Game
             {
                 friend.SendEvent(ended);
             }
-            SharedWeapons.Follow(together ? friend.PeerWeapons : new WeaponState[0], now);
+            if (!friend.Reconnecting) // Until then their weapons wait where they were last seen.
+            {
+                SharedWeapons.Follow(together ? friend.PeerWeapons : new WeaponState[0], now);
+            }
         }
 
         private void Handle(Session friend, CombatEvent e)
@@ -801,7 +821,7 @@ namespace CWMultiplayer.Game
             }
         }
 
-        private void Join(ILink link, byte[] key)
+        private void Join(ILink link, byte[] key, Func<ILink> redial)
         {
             Identity me;
             if (!TryIdentify(out me))
@@ -810,7 +830,7 @@ namespace CWMultiplayer.Game
                 return;
             }
             LeaveSession(); // But not the Steam lobby, which is where this link may come from.
-            joined = new Session(link, false, key, me, Clock);
+            joined = new Session(link, false, key, me, Clock, redial);
             lobby = new Lobby(false);
             lobby.PickSub(Duels.DefaultSub(false));
             Begin();

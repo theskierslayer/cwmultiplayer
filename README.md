@@ -6,7 +6,7 @@ against enemies of a chosen difficulty. The campaign can also be played alone.
 - [Feasibility and plan](docs/plan.md)
 - `mod/game`: the mod itself: menu page, Steam, shared battles and the campaign
 - `mod/net`: hosting, joining and the message format, with no ties to the game
-- `installer`: the installer, which holds the mod and everything it needs, and can add DotMod
+- `installer`: the installer, which holds the mod and everything it needs, and can remove DotMod
 - `tests/run.sh`: tests for `mod/net` and the installer, including forged, oversized and random messages
 - `tools/HookCheck.cs`: checks the mod's hooks against a given copy of the game code
 

@@ -21,6 +21,8 @@ namespace CWMultiplayer.Game
         private const int MaxPlayers = 2;
         private const int ResultOk = 1;
         private const int LobbyEnterSuccess = 1;
+        private const int EnteredLobby = 1;
+        private const int LostConnection = 4; // To Steam. The link between the players may still work.
         private const int SendReliable = 2;
         private const int PacketsPerUpdate = 200;
         private const float ForgetSeconds = 2f;
@@ -38,6 +40,8 @@ namespace CWMultiplayer.Game
         private readonly Dictionary<ulong, SteamLink> links = new Dictionary<ulong, SteamLink>();
         // Links closed a moment ago. Steam gets time to deliver the last message before the session ends.
         private readonly Dictionary<ulong, float> closing = new Dictionary<ulong, float>();
+        // Everyone who was in the lobby. Steam takes players out when it loses its own connection, and they may call again.
+        private readonly HashSet<ulong> entered = new HashSet<ulong>();
         private SteamApi api;
         private IntPtr message;
         private IntPtr packet;
@@ -54,8 +58,8 @@ namespace CWMultiplayer.Game
         /// <summary>A friend entered our lobby and wants to talk.</summary>
         internal Action<ILink> FriendArrived;
 
-        /// <summary>We accepted an invite: the link to the host and the session's secret.</summary>
-        internal Action<ILink, byte[]> InviteAccepted;
+        /// <summary>We accepted an invite: the link to the host, the session's secret, and how to call the host again.</summary>
+        internal Action<ILink, byte[], Func<ILink>> InviteAccepted;
 
         internal bool Ready { get; private set; }
 
@@ -148,6 +152,7 @@ namespace CWMultiplayer.Game
         {
             hostedSecret = null;
             inviteWhenReady = false;
+            entered.Clear();
             if (Ready && lobby != 0)
             {
                 api.LeaveLobby(matchmaking, lobby);
@@ -226,7 +231,7 @@ namespace CWMultiplayer.Game
                     if (message.Size >= 8)
                     {
                         ulong from = (ulong)Marshal.ReadInt64(message.Data);
-                        if (LinkFrom(from) != null)
+                        if (links.ContainsKey(from) || MayCall(from))
                         {
                             api.AcceptP2PSessionWithUser(networking, from);
                         }
@@ -241,7 +246,7 @@ namespace CWMultiplayer.Game
                 case CallbackLobbyChatUpdate:
                     // Layout: lobby, who changed, who caused it, then 1 for entered and other bits for left.
                     if (message.Size >= 28 && (ulong)Marshal.ReadInt64(message.Data) == lobby
-                        && (Marshal.ReadInt32(message.Data, 24) & 1) == 0)
+                        && (Marshal.ReadInt32(message.Data, 24) & (EnteredLobby | LostConnection)) == 0)
                     {
                         Drop((ulong)Marshal.ReadInt64(message.Data, 8));
                     }
@@ -323,7 +328,8 @@ namespace CWMultiplayer.Game
                 report("Could not join: that is not a session of this mod.");
                 return;
             }
-            InviteAccepted(NewLink(api.GetLobbyOwner(matchmaking, id)), secret);
+            ulong host = api.GetLobbyOwner(matchmaking, id);
+            InviteAccepted(NewLink(host), secret, () => Ready ? NewLink(host) : null);
         }
 
         private static bool TryParseSecret(string text, out byte[] secret)
@@ -357,37 +363,39 @@ namespace CWMultiplayer.Game
                 {
                     return;
                 }
-                SteamLink link = LinkFrom(from);
-                if (link == null)
+                bool whole = size >= 1 && size <= Wire.MaxMessage && read == size;
+                byte[] content = new byte[whole ? read : 0];
+                Marshal.Copy(packet, content, 0, content.Length);
+                SteamLink link;
+                if (!links.TryGetValue(from, out link))
                 {
-                    continue;
+                    // Anything but a greeting is left over from a link that has ended.
+                    if (!whole || content[0] != (byte)Kind.Hello || !MayCall(from))
+                    {
+                        continue;
+                    }
+                    link = NewLink(from);
+                    FriendArrived(link);
                 }
-                if (size < 1 || size > Wire.MaxMessage || read != size)
+                if (whole)
+                {
+                    link.Received(content);
+                }
+                else
                 {
                     link.Close();
-                    continue;
                 }
-                byte[] content = new byte[read];
-                Marshal.Copy(packet, content, 0, content.Length);
-                link.Received(content);
             }
         }
 
-        /// <summary>The link for this sender, made on the spot for a member of the lobby we host.</summary>
-        private SteamLink LinkFrom(ulong id)
+        /// <summary>Whether this player is, or was, in the lobby we host.</summary>
+        private bool MayCall(ulong id)
         {
-            SteamLink link;
-            if (links.TryGetValue(id, out link))
+            if (hostedSecret != null && InLobby(id))
             {
-                return link;
+                entered.Add(id);
             }
-            if (hostedSecret == null || closing.ContainsKey(id) || !InLobby(id))
-            {
-                return null;
-            }
-            link = NewLink(id);
-            FriendArrived(link);
-            return link;
+            return hostedSecret != null && entered.Contains(id);
         }
 
         private bool InLobby(ulong id)

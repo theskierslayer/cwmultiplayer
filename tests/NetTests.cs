@@ -34,7 +34,7 @@ internal static class NetTests
         int failed = 0;
         foreach (Action test in new Action[]
         {
-            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Modpacks, Refusals, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
+            JoinCodes, TwoPlayers, SimulatedFriendSails, SimulatedFriendFights, SimulatedMissiles, Weapons, BadCombat, LobbyStarts, LobbyRefuses, Suggestions, MarkedMaps, Modpacks, Refusals, Reconnects, ReconnectsThroughSteam, ReconnectTooLate, ReconnectImpostor, SilentVisitors, ConnectionFlood, HostileFriend, Hidden, BadSizes, BadPlayerAfterJoining,
             BadPositions, GuestChecksHost, Flood, StalledReader, FreezeIsForgiven, Garbage, GarbageOnTheWire, Names,
             Campaigns, EnemyReports, HostWinsAlone, SimulatedFriendHelps, FileHash, RouterOpens, RouterProblems, SlowRouterAnswer, PublicAddresses,
         })
@@ -72,7 +72,7 @@ internal static class NetTests
     private static Session Guest(HostedSession host, byte[] secret = null, Identity me = null)
     {
         return new Session(new TcpLink(IPAddress.Loopback, host.Port), false, secret ?? Secret,
-            me ?? Player("Friend"), () => now);
+            me ?? Player("Friend"), () => now, null);
     }
 
     private static bool Until(Func<bool> done, params Action[] steps)
@@ -596,6 +596,194 @@ internal static class NetTests
         }
     }
 
+    /// <summary>A network cable between two players that can be cut, with Steam's habit of keeping one link per pair.</summary>
+    private sealed class Cable
+    {
+        public readonly Queue<byte[]> ToHost = new Queue<byte[]>();
+        public readonly Queue<byte[]> ToGuest = new Queue<byte[]>();
+        public bool Cut;
+
+        public sealed class End : ILink
+        {
+            private readonly Cable cable;
+            private readonly bool host;
+            public bool Open = true;
+
+            public End(Cable cable, bool host)
+            {
+                this.cable = cable;
+                this.host = host;
+            }
+
+            public bool Alive { get { return Open; } }
+
+            public void Send(byte[] message)
+            {
+                Check(message.Length <= Wire.MaxMessage, "message size");
+                if (Open && !cable.Cut)
+                {
+                    (host ? cable.ToGuest : cable.ToHost).Enqueue(message);
+                }
+            }
+
+            public bool TryReceive(out byte[] message)
+            {
+                Queue<byte[]> from = host ? cable.ToHost : cable.ToGuest;
+                message = Open && from.Count > 0 ? from.Dequeue() : null;
+                return message != null;
+            }
+
+            public void Close() { Open = false; }
+        }
+    }
+
+    /// <summary>Sends numbered events both ways while the connection breaks again and again. All must arrive once, in order.</summary>
+    private static void Reconnects()
+    {
+        HostedSession host = Host();
+        TcpLink link = null;
+        Func<ILink> dial = () => link = new TcpLink(IPAddress.Loopback, host.Port);
+        Session guest = new Session(dial(), false, Secret, Player("Friend"), () => now, dial);
+        Check(Until(() => guest.Connected && host.Guest != null, host.Update, guest.Update), "should connect");
+        Session seat = host.Guest;
+        guest.SendMission(6);
+        seat.SendMission(6);
+        ushort sentUp = 0, sentDown = 0, gotUp = 0, gotDown = 0;
+        int cuts = 0;
+        bool seen = false;
+        for (int i = 1; i <= 3000; i++)
+        {
+            now += 0.05;
+            if (i <= 2600 && i % 10 == 0)
+            {
+                guest.SendEvent(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = ++sentUp });
+                seat.SendEvent(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = ++sentDown });
+            }
+            if (i % 500 == 250)
+            {
+                guest.SendEvent(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = ++sentUp });
+                link.Close();
+                cuts++;
+            }
+            guest.Update();
+            host.Update();
+            Check(host.Guest == seat && guest.Connected, "both keep the session, step " + i);
+            seen |= guest.Reconnecting && seat.Reconnecting;
+            CombatEvent e;
+            while (seat.TryNextEvent(out e))
+            {
+                Check(e.WeaponId == ++gotUp, "order up");
+            }
+            while (guest.TryNextEvent(out e))
+            {
+                Check(e.WeaponId == ++gotDown, "order down");
+            }
+            Thread.Sleep(guest.Reconnecting ? 2 : 0);
+        }
+        Check(cuts == 6 && seen, "was cut " + cuts);
+        Check(gotUp == sentUp && gotDown == sentDown, "all arrived: " + gotUp + "/" + sentUp + ", " + gotDown + "/" + sentDown);
+        Check(guest.PeerMission == 6 && seat.PeerMission == 6, "still in the mission");
+
+        // The host has not noticed the loss when the guest is back, and a clean goodbye still ends it.
+        Check(!guest.Reconnecting && !seat.Reconnecting, "connected at the end");
+        guest.Leave();
+        Check(Until(() => host.Guest == null, host.Update), "leaving ends it at once");
+        host.Stop();
+    }
+
+    /// <summary>Messages vanish without any sign, and the host's link stays the same one.</summary>
+    private static void ReconnectsThroughSteam()
+    {
+        HostedSession host = Host();
+        Cable cable = new Cable();
+        host.Add(new Cable.End(cable, true));
+        Func<ILink> dial = () => new Cable.End(cable, false);
+        Session guest = new Session(dial(), false, Secret, Player("Friend"), () => now, dial);
+        Check(Until(() => guest.Connected && host.Guest != null, host.Update, guest.Update), "should connect");
+        Session seat = host.Guest;
+        guest.SendMission(6);
+        seat.SendMission(6);
+        Until(() => false, () => now += 0.01, guest.Update, host.Update);
+        cable.Cut = true;
+        guest.SendEvent(new CombatEvent { Kind = Kind.WeaponGone, WeaponId = 1, Hit = true });
+        double until = now + 30;
+        while (now < until)
+        {
+            now += 0.1;
+            seat.SendState(Somewhere());
+            guest.Update();
+            host.Update();
+        }
+        Check(guest.Reconnecting && host.Guest == seat, "the guest noticed the silence");
+        // Old messages are still on the way when the cable works again.
+        cable.Cut = false;
+        for (int i = 0; i < 50; i++)
+        {
+            seat.SendState(Somewhere());
+        }
+        CombatEvent e = new CombatEvent();
+        Check(Until(() => host.Guest != null && host.Guest.TryNextEvent(out e), () => now += 0.05, guest.Update, host.Update),
+            "the hit arrives late");
+        Check(e.WeaponId == 1 && e.Hit && host.Guest == seat && !guest.Reconnecting, "same session");
+        host.Stop();
+        Check(Until(() => guest.Closed, guest.Update) && guest.CloseReason.Contains("left"), guest.CloseReason);
+    }
+
+    private static void ReconnectTooLate()
+    {
+        HostedSession host = Host();
+        Cable cable = new Cable();
+        Cable.End hostEnd = new Cable.End(cable, true);
+        host.Add(hostEnd);
+        bool reachable = false;
+        Cable.End guestEnd = new Cable.End(cable, false);
+        Session guest = new Session(guestEnd, false, Secret, Player("Friend"), () => now,
+            () => reachable ? new TcpLink(IPAddress.Loopback, host.Port) : null);
+        Check(Until(() => guest.Connected && host.Guest != null, host.Update, guest.Update), "should connect");
+        hostEnd.Close();
+        host.Update();
+        Check(host.Guest.Reconnecting && host.Guest.SecondsLeft == 60, "the host waits, " + host.Guest.SecondsLeft);
+        now += Session.ReconnectSeconds / 2;
+        guestEnd.Close();
+        guest.Update();
+        RefusedWith(host, null, null, "already has two"); // The seat is kept.
+        now += Session.ReconnectSeconds / 2 + 1;
+        host.Update();
+        Check(host.Guest == null && Log.Exists(l => l.Contains("Lost the connection to Friend")), "the host gives up");
+        reachable = true;
+        Check(Until(() => guest.Closed, guest.Update, host.Update) && guest.CloseReason.Contains("Join again"), guest.CloseReason);
+        Joined(host);
+        host.Stop();
+
+        HostedSession gone = Host();
+        guest = new Session(new TcpLink(IPAddress.Loopback, gone.Port), false, Secret, Player("Friend"), () => now, () => null);
+        Check(Until(() => guest.Connected && gone.Guest != null, gone.Update, guest.Update), "should connect");
+        now += Session.RedialSilenceSeconds + 1;
+        guest.Update();
+        now += Session.ReconnectSeconds + 1;
+        guest.Update();
+        Check(guest.Closed && guest.CloseReason.Contains("Lost the connection"), "the guest gives up");
+        gone.Stop();
+    }
+
+    /// <summary>Someone else with the join code cannot take the place of a player who lost the connection.</summary>
+    private static void ReconnectImpostor()
+    {
+        HostedSession host = Host();
+        Joined(host);
+        Session seat = host.Guest;
+        Raw raw = new Raw(host);
+        byte[] nonce = Wire.RandomBytes(32), buffer = new byte[1024];
+        raw.Send(Wire.PackHello(nonce));
+        Check(Until(() => raw.Socket.Available >= 35, host.Update), "challenge");
+        raw.Socket.Receive(buffer, 35, SocketFlags.None);
+        byte[] join = Wire.PackIdentity(Kind.Join, Player("Bad"), Wire.Key(Secret), Wire.Slice(buffer, 3, 32), nonce);
+        raw.Send(Wire.Message(Kind.Join, Wire.RandomBytes(Wire.ProofSize), Wire.Slice(join, 1, join.Length - 1)));
+        Check(Until(() => Log.Exists(l => l.Contains("too late")), host.Update), "refused");
+        Check(host.Guest == seat && !seat.Reconnecting, "the player keeps the seat");
+        host.Stop();
+    }
+
     private static void SilentVisitors()
     {
         HostedSession host = Host();
@@ -728,7 +916,8 @@ internal static class NetTests
         Check(Until(() => raw.Socket.Available >= 35, host.Update), "challenge");
         raw.Socket.Receive(buffer, 35, SocketFlags.None);
         byte[] hostNonce = Wire.Slice(buffer, 3, 32);
-        raw.Send(Wire.PackIdentity(Kind.Join, Player("Bad"), Wire.Key(Secret), hostNonce, nonce));
+        byte[] join = Wire.PackIdentity(Kind.Join, Player("Bad"), Wire.Key(Secret), hostNonce, nonce);
+        raw.Send(Wire.Message(Kind.Join, new byte[Wire.ProofSize], Wire.Slice(join, 1, join.Length - 1)));
         Check(Until(() => host.Guest != null, host.Update), "joined");
         channel = new Channel(Wire.Key(Secret), hostNonce, nonce, false);
         return raw;
@@ -737,11 +926,11 @@ internal static class NetTests
     private static void BadPlayerAfterJoining()
     {
         HostedSession host = Host();
-        foreach (string attack in new[] { "forged", "replayed", "unknown", "welcome", "bad mission", "short" })
+        foreach (string attack in new[] { "forged", "replayed", "unknown", "welcome", "bad mission", "short", "bad count" })
         {
             Channel channel;
             Raw raw = Intruder(host, out channel);
-            byte[] ping = channel.Seal(Kind.Ping, new byte[0]);
+            byte[] ping = channel.Seal(Kind.Ping, new byte[4]);
             if (attack == "forged")
             {
                 ping[ping.Length - 1] ^= 1;
@@ -758,6 +947,10 @@ internal static class NetTests
             else if (attack == "welcome")
             {
                 raw.Send(channel.Seal(Kind.Welcome, new byte[100]));
+            }
+            else if (attack == "bad count")
+            {
+                raw.Send(channel.Seal(Kind.Ping, new byte[] { 200, 0, 0, 0 }));
             }
             else if (attack == "bad mission")
             {
@@ -985,7 +1178,7 @@ internal static class NetTests
         TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now);
+        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now, null);
         Until(() => listener.Pending(), guest.Update);
         TcpLink link = new TcpLink(listener.AcceptSocket());
         link.Send(Wire.Message(Kind.Challenge, new byte[32]));
@@ -993,7 +1186,7 @@ internal static class NetTests
         Check(Until(() => guest.Closed, guest.Update) && guest.CloseReason.Contains("secret"), "forged welcome");
         listener.Stop();
 
-        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now);
+        guest = new Session(new TcpLink(IPAddress.Loopback, port), false, Secret, Player("Friend"), () => now, null);
         Check(Until(() => guest.Closed, guest.Update) && guest.CloseReason.Contains("Could not reach"), "nobody there");
     }
 
@@ -1013,7 +1206,7 @@ internal static class NetTests
         HostedSession host = Host();
         Channel channel;
         Intruder(host, out channel);
-        for (int i = 0; i < 500000 && host.Guest != null; i++)
+        for (int i = 0; i < 500000 && !host.Guest.Reconnecting; i++)
         {
             host.Guest.SendState(Somewhere());
             if (i % 1000 == 0)
@@ -1021,7 +1214,10 @@ internal static class NetTests
                 host.Update();
             }
         }
-        Check(host.Guest == null, "a player who stops reading is dropped");
+        Check(host.Guest.Reconnecting, "a player who stops reading is cut off");
+        now += Session.ReconnectSeconds + 1;
+        host.Update();
+        Check(host.Guest == null, "and dropped");
         host.Stop();
     }
 

@@ -200,6 +200,16 @@ namespace CWMultiplayer.Game
             string folder = typeof(Vessel).Assembly.GetType("DotModMenuController") == null ? "" : "missions/single/";
             string[] names = parser.OpenTextDataFile(parser.GetFilePathFromString("language/mission/missions_single"));
             List<string> places = new List<string>();
+            // A mission can need a sea that is a separate download. The mission editor only has seas that are there.
+            List<string> seas = new List<string>();
+            foreach (string line in parser.OpenTextDataFile("editor"))
+            {
+                string[] parts = line.Split('=');
+                if (parts.Length == 2 && parts[0].Trim() == "MapElevationData")
+                {
+                    seas.Add(parts[1].Trim());
+                }
+            }
             for (int i = 0; i < names.Length; i++)
             {
                 string name = Regex.Replace(names[i], "<[^>]*>", string.Empty).Trim().Trim('\uFEFF');
@@ -210,9 +220,10 @@ namespace CWMultiplayer.Game
                     continue;
                 }
                 Dictionary<string, string> values = Values(file);
-                string place, sea;
+                string place, sea, depths;
                 if (!values.TryGetValue("MapCoordinates", out place) || !values.TryGetValue("MapNavigationData", out sea)
-                    || !values.ContainsKey("Date") || !values.ContainsKey("Hemisphere") || places.Contains(sea + place))
+                    || !values.ContainsKey("Date") || !values.ContainsKey("Hemisphere") || places.Contains(sea + place)
+                    || folder.Length == 0 && values.TryGetValue("MapElevationData", out depths) && !seas.Contains(depths))
                 {
                     continue;
                 }
