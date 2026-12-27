@@ -237,6 +237,7 @@ Breaking a limit closes the connection, unless the table says otherwise. Lines i
 | Time to finish joining | 25 s |
 | Silence once connected | 90 s, because loading a mission freezes the game. The guest already tries to reconnect after 20 s. |
 | Time to reconnect | 60 s, with 10 s for each attempt and 3 s between them |
+| Reconnects | 10 at once, then one every 3 s |
 | Sent messages that wait to be confirmed | 1000 |
 | Messages | 40 a second on average, with 3600 saved up for after a freeze |
 | Combat events waiting to be handled | 200 |

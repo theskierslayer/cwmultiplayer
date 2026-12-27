@@ -3,7 +3,7 @@
 Multiplayer for Cold Waters: two players fight sub against sub, each in their own game. You host from the game's main menu and invite a
 friend through Steam or with a join code. It works together with other mods, and it replaces no game files.
 
-This is an early test version, 0.17.0. Movement, torpedoes, missiles, noisemakers, active sonar and damage are shared, and a lobby sets up the
+This is an early test version, 0.17.1. Movement, torpedoes, missiles, noisemakers, active sonar and damage are shared, and a lobby sets up the
 map, conditions and subs. There is also a custom campaign against computer subs, for one
 player or for two on the same side. So far it has been played against the built-in simulated friend, not yet
 between two PCs.
@@ -34,7 +34,8 @@ installer/build.sh <game Managed folder> <BepInEx zip> <steam_api.dll> <.NET Fra
 
 ## Branches
 
-`dev` writes a detailed log and `public` writes none. They differ in one line of `mod/game/Log.cs`. Work happens on `dev`.
+`dev` writes a detailed log and `public` writes none. They differ in one line of `mod/game/Log.cs`. Work happens on `dev`, and `main` holds the same
+as `public`.
 
 ## License
 

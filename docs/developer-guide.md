@@ -1,6 +1,6 @@
 # Developer guide
 
-For anyone who works on the mod's code. It describes version 0.17.0. To play, see the [player guide](player-guide.md).
+For anyone who works on the mod's code. It describes version 0.17.1. To play, see the [player guide](player-guide.md).
 
 - [How it works in short](#how-it-works-in-short)
 - [Repository layout](#repository-layout)
@@ -52,9 +52,11 @@ The branch `claude/standalone-server` holds an earlier Python server with its ow
 
 ## Branches and the log
 
-Work happens on `dev`. `public` is the same code with logging off. They differ in one line, `Log.On` in `mod/game/Log.cs`.
+Work happens on `dev`. `public` is the same code with logging off. They differ in one line, `Log.On` in `mod/game/Log.cs`. `main`, the branch
+that GitHub shows first, holds the same as `public`.
 
-With `Log.On` off, the mod writes nothing, not even errors, and the installer turns off BepInEx's own log file too. Always write through `Log.Info`, `Log.Warning` or
+With `Log.On` off, the mod writes nothing, not even errors, and the installer also turns off BepInEx's log file, its console output,
+Harmony's messages and listening to Unity's log. BepInEx still adds a few startup lines to the game's own `output_log.txt`, and has no setting for that. Always write through `Log.Info`, `Log.Warning` or
 `Log.Error`, never to BepInEx directly. Messages on the screen do not depend on it, so whatever a player must know goes on the screen.
 
 ## Build
@@ -88,7 +90,7 @@ This needs Mono but not the game, and takes about 15 seconds. It prints `ok` or 
 real connections on this PC and a clock they set themselves. The network tests cover:
 
 - join codes, joining, every reason for refusal, the comparison of modpacks, and the lobby's rules
-- reconnecting: messages that got lost, a link that stays silent, coming back too late, and a stranger who tries to take the seat
+- reconnecting: messages that got lost, a link that stays silent, coming back too late or too often, and a stranger who tries to take the seat
 - the guest's suggestions and the markers on the map
 - the simulated friend, as an opponent and as a comrade
 - the campaign's settings and battles, and the reports about enemies
@@ -254,6 +256,8 @@ This is a duel. [The campaign](#the-campaign) differs from step 4 on.
   small `Session` of its own that does the [handshake](protocol.md#reconnecting). `TakeOver` then moves its link into the old session.
 - **The host waits** for the same 60 seconds and keeps the seat. Only the player who was there before can take it back.
 - **Nothing important gets lost.** Messages that must arrive are kept until the other side confirms them, and sent again after a reconnect. Positions are not, since newer ones follow.
+- **Not too often.** Ten reconnects can follow each other at once, and after that one every 3 seconds. A friend who goes over that is dropped, because every reconnect costs a
+  connection, a line in the log and all the kept messages.
 - **In the battle,** `Multiplayer` shows the countdown and leaves the friend's sub and weapons where they were last seen.
 - **The simulated friend** has no `redial`, so reconnecting can only be tried with two games.
 
@@ -353,8 +357,8 @@ BepInEx from `UnityEngine.dll`, type `MonoBehaviour`, method `.cctor`. Without t
 
 The installer only takes DotMod out. `DotMod.Remove` works in this order:
 
-1. It finds a copy of the plain code with the right SHA-256: the one an earlier installer kept in `CWMultiplayer-Backup`, or DotMod's own `Assembly-CSharp.bak`. Without one it
-   stops and changes nothing.
+1. It finds a copy of the plain code with the right SHA-256: the game's own if Steam has already brought it back, the one an earlier installer kept in `CWMultiplayer-Backup`, or DotMod's own `Assembly-CSharp.bak`. Without one, or if
+   there is a link in a folder it has to move or delete, it stops and changes nothing.
 2. It puts that code back and deletes the `dotmod` folder.
 3. It puts another mod back into `override`. DotMod sets such a mod aside in `override_disabled`. Versions 0.15 and 0.16 of the installer kept it in `CWMultiplayer-Backup`
    and wrote converted files, listed in `override/CWMultiplayer-files.txt`. Every name in that list is checked before anything is deleted.
@@ -382,7 +386,8 @@ The script checks the SHA-256 of all three and stops if one is a different file.
 1. Raise `Version` in `MultiplayerPlugin.cs`. The installer takes its number from there.
 2. Raise `Wire.Version` if the new version cannot play with the last one. The games compare only this number, not the mod version.
 3. Run the tests, the hook check for both game versions, and a battle in the game.
-4. Build the dev installer from `dev`. Then bring `dev` into `public`, keep `On = false` in `mod/game/Log.cs`, and build the public one.
+4. Build the dev installer from `dev`. Then bring `dev` into `public`, keep `On = false` in `mod/game/Log.cs`, and build the public one. Bring `main` to
+   the same commit as `public`.
 
 Before a public release, check Valve's terms for passing on `steam_api.dll`, and include the BepInEx license.
 

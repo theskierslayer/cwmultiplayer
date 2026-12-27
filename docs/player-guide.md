@@ -1,6 +1,6 @@
 # Player guide
 
-This guide covers test version 0.17.0. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
+This guide covers test version 0.17.1. The mod lets two people play Cold Waters together, sub against sub or side by side in a campaign.
 Alone, you can play the [custom campaign](#custom-campaign) too, or [test the multiplayer part](#test-alone) with a simulated friend.
 
 - [What you need](#what-you-need)
@@ -309,8 +309,10 @@ and run the installer again.
 
 ## Troubleshooting
 
-Only the dev version writes a log: `BepInEx\LogOutput.log` in the game folder. It starts afresh each time the game starts, so copy it before you restart. With the public
+Only the dev version of the mod writes a log: `BepInEx\LogOutput.log` in the game folder. It starts afresh each time the game starts, so copy it before you restart. With the public
 version, install the dev version with the same number over it, and make the problem happen again.
+
+The game itself always writes `output_log.txt`. With either version, the mod loader adds a few lines to it at the start, which cannot be turned off.
 
 ### Installing
 
@@ -358,6 +360,7 @@ version, install the dev version with the same number over it, and make the prob
 | You have the same mod files as ..., but a different game version, or DotMod is only half installed ... | Both need game version 1.15g. Run the installer on both PCs. |
 | The session already has two players. | Only two can play. If you were in it and your game closed, wait a minute or two and join again. |
 | The connection to ... is lost. Reconnecting. | Wait. See [When the connection is lost](#when-the-connection-is-lost). |
+| The connection to ... was lost too often. | It broke more than ten times in a short while. Host again, and look for the cause, such as weak Wi-Fi. |
 | The host did not wait any longer. Join again. | The connection came back too late. Join again. |
 | Lost the connection to ... | The two games could not reconnect in time. Host again and rejoin. |
 
